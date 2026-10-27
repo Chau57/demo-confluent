@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RetailSync — Five Real-time Data Routes</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/transforms.css">
+  <script src="/transforms.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/admin">R<span>✓</span> RetailSync</a>
+    <nav><a href="/admin">Replication dashboard</a><a class="active" href="/transforms">Five data routes</a></nav>
+    <span class="live"><i></i> Live environment</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Five datasets · five independent Confluent routes</p>
+        <h1>Move everything.<br>Transform when needed.</h1>
+        <p class="lede">Four datasets are transported unchanged. Inventory takes an optional Flink branch that classifies stock and calculates replenishment in real time.</p>
+      </div>
+      <button id="run-all" type="button">▶ Run all five pipelines</button>
+    </section>
+
+    <section class="legend" aria-label="Pipeline stages">
+      <span><b>1</b> PostgreSQL source</span><i>→</i><span><b>2</b> Debezium CDC</span><i>→</i><span><b>3</b> Dataset topic</span><i>→</i><span><b>4</b> Optional transform</span><i>→</i><span><b>5</b> Dedicated sink</span><i>→</i><span><b>6</b> Target</span>
+    </section>
+
+    <section id="pipeline-grid" class="pipeline-grid" aria-live="polite">
+      <p class="loading">Loading pipeline definitions…</p>
+    </section>
+  </main>
+
+  <template id="pipeline-template">
+    <article class="pipeline-card">
+      <div class="card-top">
+        <div><span class="number"></span><p class="purpose"></p><h2></h2></div>
+        <button class="run-one" type="button">Emit event</button>
+      </div>
+      <p class="transform-rule"></p>
+      <div class="route">
+        <span class="route-node source"><b>Source</b><small class="source-table"></small></span>
+        <i>→</i><span class="route-node"><b>CDC topic</b><small class="source-topic"></small></span>
+        <i>→</i><span class="route-node optional"><b class="optional-title">Optional stage</b><small class="optional-detail"></small></span>
+        <i>→</i><span class="route-node"><b>Output topic</b><small class="target-topic"></small></span>
+        <i>→</i><span class="route-node target"><b>Target</b><small class="target-table"></small></span>
+      </div>
+      <div class="state idle"><i></i><span>Ready</span><em></em></div>
+      <div class="payloads" hidden>
+        <div><label>Raw source event</label><pre class="source-payload"></pre></div>
+        <div><label class="target-label">Target record</label><pre class="target-payload"></pre></div>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

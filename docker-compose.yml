@@ -1,0 +1,122 @@
+services:
+  # ─────────────────────────────────────────────
+  # SOURCE DATABASE  (WAL level = logical for CDC)
+  # ─────────────────────────────────────────────
+  postgres-source:
+    image: postgres:16
+    container_name: retail-source-db
+    environment:
+      POSTGRES_USER: retail_user
+      POSTGRES_PASSWORD: retail_pass
+      POSTGRES_DB: retail_source
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_replication_slots=10
+      -c max_wal_senders=10
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_source_data:/var/lib/postgresql/data
+      - ./db/migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql
+      - ./db/migrations/003_transform_source.sql:/docker-entrypoint-initdb.d/003_transform_source.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_source"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - retail-net
+
+  # ─────────────────────────────────────────────
+  # ─────────────────────────────────────────────
+  # ─────────────────────────────────────────────
+  # CONFLUENT CDC TARGET DATABASE
+  # ─────────────────────────────────────────────
+
+  control-center:
+    image: confluentinc/cp-enterprise-control-center:7.6.1
+    container_name: retail-control-center
+    restart: on-failure
+    depends_on:
+      - kafka
+      - schema-registry
+      - connect
+      - ksqldb-server
+    ports:
+      - "9021:9021"
+    environment:
+      CONTROL_CENTER_BOOTSTRAP_SERVERS: kafka:29092
+      CONTROL_CENTER_CONNECT_CONNECT-DEFAULT_CLUSTER: http://connect:8083
+      CONTROL_CENTER_CONNECT_HEALTHCHECK_ENDPOINT: /connectors
+      CONTROL_CENTER_KSQL_KSQLDB_URL: http://ksqldb-server:8088
+      CONTROL_CENTER_KSQL_KSQLDB_ADVERTISED_URL: http://localhost:8088
+      CONTROL_CENTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONTROL_CENTER_REPLICATION_FACTOR: 1
+      CONTROL_CENTER_INTERNAL_TOPICS_PARTITIONS: 1
+      CONTROL_CENTER_COMMAND_TOPIC_REPLICATION: 1
+      CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_PARTITIONS: 1
+      CONTROL_CENTER_MONITORING_INTERCEPTOR_TOPIC_REPLICATION: 1
+      CONTROL_CENTER_METRICS_TOPIC_REPLICATION: 1
+      CONTROL_CENTER_MODE_ENABLE: all
+      CONTROL_CENTER_STREAMS_NUM_STREAM_THREADS: 1
+      CONTROL_CENTER_HEAP_OPTS: "-Xmx1024M -Xms512M"
+      PORT: 9021
+    volumes:
+      - control_center_data:/var/lib/confluent-control-center
+    networks:
+      - retail-net
+  postgres-confluent-target:
+    image: postgres:16
+    container_name: retail-confluent-target-db
+    environment:
+      POSTGRES_USER: retail_user
+      POSTGRES_PASSWORD: retail_pass
+      POSTGRES_DB: retail_confluent_target
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg_confluent_target_data:/var/lib/postgresql/data
+      - ./db/migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql
+      - ./db/migrations/002_target_replicated_at.sql:/docker-entrypoint-initdb.d/002_target_replicated_at.sql
+      - ./db/migrations/003_transform_target.sql:/docker-entrypoint-initdb.d/003_transform_target.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_confluent_target"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - retail-net
+
+  # ─────────────────────────────────────────────
+  # FASTAPI BACKEND
+  # ─────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: retail-backend
+    environment:
+      SOURCE_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-source:5432/retail_source
+      CONFLUENT_TARGET_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-confluent-target:5432/retail_confluent_target
+      KAFKA_BOOTSTRAP: kafka:29092
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres-source:
+        condition: service_healthy
+      postgres-confluent-target:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+    networks:
+      - retail-net
+
+volumes:
+  pg_source_data:
+  pg_confluent_target_data:
+  control_center_data:
+
+networks:
+  retail-net:
+    name: retail-net

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <title>RetailSync — Inventory Replication Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"
+          integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
+          crossorigin="anonymous" defer></script>
+  <script src="/pipeline.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview" aria-label="RetailSync home">
+      <span class="brand-mark">R<sup>✓</sup></span>
+      <span>RetailSync.</span>
+    </a>
+
+    <div class="workspace-card">
+      <span class="eyebrow">Workspace</span>
+      <strong>Retail replication lab</strong>
+      <small>Live technical demo · v0.1</small>
+    </div>
+
+    <nav aria-label="Main navigation">
+      <span class="nav-label">Laboratory</span>
+      <a class="nav-link active" href="#overview"><span>▦</span>Inventory overview</a>
+      <a class="nav-link" href="#pipeline"><span>⇢</span>Data pipeline</a>
+      <a class="nav-link" href="#operations"><span>⇄</span>Inventory operations</a>
+      <a class="nav-link" href="#transactions"><span>◷</span>Recent transactions</a>
+      <a class="nav-link" href="#architecture"><span>◇</span>Architecture</a>
+      <a class="nav-link" href="/transforms"><span>✦</span>Five data routes</a>
+      <a class="nav-link" href="/customer"><span>↗</span>Customer storefront</a>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="sidebar-note"><i></i><strong>One source. Two pipelines.</strong></div>
+      <p>Observe how inventory changes travel across your data stack.</p>
+      <div class="profile">
+        <span>CV</span>
+        <div><strong>Chau's workspace</strong><small>RetailSync demo</small></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="breadcrumbs"><span>Workspace</span><b>/</b><strong>Inventory overview</strong></div>
+      <div class="top-actions">
+        <span class="mode-badge"><i></i> Live mode</span>
+        <span id="refresh-state" class="refresh-state" aria-live="polite">connecting…</span>
+        <button class="icon-button" type="button" aria-label="Settings">⚙</button>
+      </div>
+    </header>
+
+    <main id="overview">
+      <section class="hero">
+        <div>
+          <span class="eyebrow green">Retail inventory synchronization</span>
+          <h1>Your inventory. In sync.</h1>
+          <p>One transaction. Two replication paths. A clear view of every change.</p>
+        </div>
+        <div class="hero-actions">
+          <button id="btn-demo" class="secondary-button" type="button">▶ Run live demo</button>
+          <button id="btn-validate" class="secondary-button" type="button">↓ Validate results</button>
+        </div>
+      </section>
+
+      <section class="environment-banner" aria-label="Environment status">
+        <span class="diamond">◇</span>
+        <div><strong>You're connected to the live local environment.</strong> Operations write to PostgreSQL and flow through the actual CDC replication pipelines.</div>
+        <span class="environment-live"><i></i> Services connected</span>
+      </section>
+
+      <section class="stats-grid" aria-label="Inventory summary">
+        <article class="stat-card">
+          <div><span>Source inventory</span><strong id="stat-source-total">—</strong><small>units across 3 stores</small></div>
+          <span class="stat-icon source">▦</span>
+        </article>
+        <article class="stat-card">
+          <div><span>Confluent</span><strong id="stat-confluent">Checking…</strong><small id="stat-confluent-detail">Reading target state</small></div>
+          <span class="stat-icon confluent">⇄</span>
+        </article>
+      </section>
+
+      <section id="architecture" class="card replication-card">
+        <div class="card-heading">
+          <div><h2>Replication paths <span class="tag">Live</span></h2></div>
+          <span>Confluent CDC pipeline from one source</span>
+        </div>
+        <div class="replication-map">
+          <div class="source-node"><span>▤</span><div><strong>PostgreSQL</strong><small>Source of truth</small></div></div>
+          <div class="path-list">
+            <div class="path-row"><span class="path-badge confluent">C</span><strong>Confluent CDC</strong><i>→</i><span>PostgreSQL target</span><em id="path-confluent-state">Checking</em></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Data Pipeline Visualizer ─────────────────────────────────── -->
+      <section id="pipeline" class="card pipeline-card">
+        <div class="card-heading">
+          <div>
+            <h2>Data pipeline <span class="tag">Live</span></h2>
+            <p>Watch inventory changes travel from Source → Debezium → Kafka → Sink → Target in real time.</p>
+          </div>
+          <div class="pipeline-controls">
+            <select id="pipeline-scenario-select" aria-label="Select demo scenario"></select>
+            <button id="btn-pipeline-run" class="primary-button" type="button">▶ Run scenario</button>
+          </div>
+        </div>
+
+        <!-- Scenario description -->
+        <p id="pipeline-scenario-desc" class="pipeline-scenario-desc muted"></p>
+
+        <!-- Pipeline flow diagram -->
+        <div class="pipeline-diagram" aria-label="Pipeline flow">
+          <div class="pnode" id="pnode-source">
+            <div class="pnode-icon source">▤</div>
+            <div class="pnode-body">
+              <strong>PostgreSQL</strong>
+              <small>Source of truth</small>
+              <span class="pnode-status" id="pstatus-source">Idle</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" id="parrow-wal">
+            <div class="pipe-line"></div>
+            <div class="pipe-label">WAL / logical replication</div>
+            <div class="pipe-packet" id="packet-wal"></div>
+          </div>
+
+          <div class="pnode" id="pnode-debezium">
+            <div class="pnode-icon debezium">⧉</div>
+            <div class="pnode-body">
+              <strong>Debezium</strong>
+              <small>CDC connector</small>
+              <span class="pnode-status" id="pstatus-debezium">Idle</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" id="parrow-kafka">
+            <div class="pipe-line"></div>
+            <div class="pipe-label">Avro + Schema Registry</div>
+            <div class="pipe-packet" id="packet-kafka"></div>
+          </div>
+
+          <div class="pnode" id="pnode-kafka">
+            <div class="pnode-icon kafka">◈</div>
+            <div class="pnode-body">
+              <strong>Kafka</strong>
+              <small>inventory.inventory_balances</small>
+              <span class="pnode-status" id="pstatus-kafka">Idle</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" id="parrow-sink">
+            <div class="pipe-line"></div>
+            <div class="pipe-label">JDBC Sink · upsert</div>
+            <div class="pipe-packet" id="packet-sink"></div>
+          </div>
+
+          <div class="pnode" id="pnode-target">
+            <div class="pnode-icon confluent">▦</div>
+            <div class="pnode-body">
+              <strong>PostgreSQL</strong>
+              <small>Confluent target</small>
+              <span class="pnode-status" id="pstatus-target">Idle</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step-by-step log -->
+        <div id="pipeline-steps" class="pipeline-steps" hidden>
+          <div class="pipeline-steps-heading">
+            <span class="eyebrow">Step log</span>
+            <span id="pipeline-step-counter" class="tag">0 / 0</span>
+          </div>
+          <ol id="pipeline-step-list" class="pipeline-step-list"></ol>
+        </div>
+      </section>
+
+      <div class="primary-grid">
+        <section id="operations" class="card operation-card">
+          <div class="card-heading">
+            <div><h2>Inventory operations</h2><p>Make a change and watch the targets catch up.</p></div>
+            <span class="eyebrow">Write to source</span>
+          </div>
+
+          <div id="operation-tabs" class="operation-tabs" role="tablist" aria-label="Inventory operation">
+            <button type="button" class="active" data-operation="sell">↗ Sell</button>
+            <button type="button" data-operation="restock">＋ Restock</button>
+            <button type="button" data-operation="transfer">⇄ Transfer</button>
+            <button type="button" data-operation="return">↩ Return</button>
+          </div>
+
+          <form id="order-form" class="order-form">
+            <label>
+              <span id="order-store-label">Store</span>
+              <select id="order-store" required disabled><option value="">Loading stores…</option></select>
+            </label>
+            <label id="order-to-store-wrap" hidden>
+              Destination store
+              <select id="order-to-store" disabled><option value="">Select destination…</option></select>
+            </label>
+            <label>
+              Product
+              <select id="order-product" required disabled><option value="">Loading products…</option></select>
+            </label>
+            <div class="quantity-row">
+              <label>Quantity<input id="order-quantity" type="number" min="1" step="1" value="1" required></label>
+              <div class="order-summary"><span>Available<strong id="order-stock">—</strong></span><span>Value<strong id="order-total">—</strong></span></div>
+            </div>
+            <button id="btn-order" class="primary-button" type="submit" disabled>Place order</button>
+          </form>
+          <div id="order-message" class="inline-message" hidden aria-live="polite"></div>
+        </section>
+
+        <section class="card live-card">
+          <div class="card-heading">
+            <div><h2>Live comparison</h2><p id="selected-subtitle">Select a store and product to inspect.</p></div>
+            <span class="live-dot"><i></i> Live</span>
+          </div>
+          <h3 id="selected-title">Inventory item</h3>
+          <div class="comparison-cards">
+            <article class="comparison-mini source"><span>Source</span><small>PostgreSQL</small><strong id="selected-source">—</strong><em id="selected-source-version">—</em></article>
+            <article class="comparison-mini confluent"><span>Confluent</span><small>PostgreSQL</small><strong id="selected-confluent">—</strong><em id="selected-confluent-version">—</em></article>
+          </div>
+          <div id="order-flow" class="order-flow" hidden aria-live="polite">
+            <div class="flow-step" id="flow-source"><span>1</span><strong>Source</strong><small>Waiting</small></div>
+            <div class="flow-line"></div>
+            <div class="flow-step" id="flow-confluent"><span>2</span><strong>Confluent</strong><small>Waiting</small></div>
+          </div>
+        </section>
+      </div>
+
+      <section id="transactions" class="card transaction-card">
+        <div class="card-heading">
+          <div><h2>Recent transactions</h2><p>Operations placed from this browser session.</p></div>
+          <span id="transaction-count" class="tag">0 events</span>
+        </div>
+        <div id="recent-transactions" class="transaction-list"><p class="empty-state">No transactions yet. Run an inventory operation to see it here.</p></div>
+      </section>
+
+      <section class="card inventory-section" aria-labelledby="h-table">
+        <div class="card-heading">
+          <div><h2 id="h-table">Inventory comparison <span class="muted" id="row-count"></span></h2><p>Row-level state across the source and Confluent target.</p></div>
+          <label class="inventory-filter">Availability by store
+            <select id="inventory-store-filter" aria-label="Filter inventory availability by store">
+              <option value="all">All stores</option>
+            </select>
+          </label>
+        </div>
+        <div class="table-wrap">
+          <table id="comparison-table">
+            <thead><tr><th>Store</th><th>SKU</th><th>Source qty</th><th>Version</th><th>Confluent qty</th><th>Confluent lag</th><th>Status</th></tr></thead>
+            <tbody id="comparison-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="secondary-grid single">
+        <section class="card">
+          <div class="card-heading"><div><h2>Replication lag</h2><p>Last load-test samples in milliseconds.</p></div><button id="btn-load-test" class="text-button" type="button">Start load test</button></div>
+          <div id="load-test-status" class="subtle-panel" aria-live="polite">No load test running.</div>
+          <button id="btn-stop" class="danger-button" type="button" hidden>Stop test</button>
+          <div class="chart-box"><canvas id="lag-chart" role="img" aria-label="Confluent replication lag"></canvas></div>
+          <p id="chart-empty" class="empty-state">No data yet — start a load test to populate the chart.</p>
+        </section>
+      </div>
+
+      <section aria-labelledby="h-status">
+        <h2 id="h-status" class="sr-only">Status</h2>
+        <div id="validate-result" class="inline-message" hidden aria-live="polite"></div>
+      </section>
+      <section aria-labelledby="h-demo" id="demo-section" class="card" hidden>
+        <div class="card-heading"><div><h2 id="h-demo">Live demo scenario</h2><p>Scripted sell, restock, transfer and return cycle.</p></div></div>
+        <ol id="demo-log" class="demo-log"></ol>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

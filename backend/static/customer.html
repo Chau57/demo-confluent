@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="description" content="RetailSync customer storefront backed by live PostgreSQL inventory.">
+  <title>RetailSync Market — Shop live inventory</title>
+  <link rel="stylesheet" href="/customer.css">
+  <script src="/customer.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="customer-brand" href="/customer" aria-label="RetailSync Market home">
+      <span class="brand-symbol">R</span>
+      <span>RetailSync<small>market</small></span>
+    </a>
+    <nav aria-label="Store navigation">
+      <a href="#new">New arrivals</a>
+      <a href="#shop">Shop all</a>
+      <a href="/admin">Admin lab</a>
+    </nav>
+    <button id="cart-toggle" class="cart-button" type="button" aria-controls="cart-drawer" aria-expanded="false">
+      <span>Bag</span><strong id="cart-count">0</strong>
+    </button>
+  </header>
+
+  <main>
+    <section id="new" class="customer-hero">
+      <div class="hero-copy">
+        <span class="kicker">The everyday collection · Live inventory</span>
+        <h1>Small things.<br>Beautifully in sync.</h1>
+        <p>Thoughtful pieces for home, gifting and everyday rituals. Every order updates our live inventory the moment you check out.</p>
+        <a class="shop-link" href="#shop">Explore the collection <span>→</span></a>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <span class="art-orbit one"></span>
+        <span class="art-orbit two"></span>
+        <div class="art-card art-card-back"><small>HOME</small><strong>Quiet<br>details</strong></div>
+        <div class="art-card art-card-front"><span>R</span><small>CURATED GOODS</small></div>
+        <p>01 — Autumn edit</p>
+      </div>
+    </section>
+
+    <section class="service-strip" aria-label="Store benefits">
+      <p><span>◇</span><strong>Live stock</strong>Updated from our source of truth</p>
+      <p><span>↗</span><strong>Instant checkout</strong>One atomic inventory transaction</p>
+      <p><span>✓</span><strong>Reliable orders</strong>Idempotent and safely processed</p>
+    </section>
+
+    <section id="shop" class="catalog-section">
+      <div class="catalog-heading">
+        <div><span class="kicker">Curated for you</span><h2>Shop the collection</h2></div>
+        <label class="store-picker">Shopping from
+          <select id="store-select" disabled><option>Loading stores…</option></select>
+        </label>
+      </div>
+
+      <div class="catalog-toolbar">
+        <div id="category-list" class="category-list" aria-label="Product categories"></div>
+        <label class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input id="product-search" type="search" placeholder="Search products or SKU" autocomplete="off">
+        </label>
+      </div>
+
+      <div class="catalog-meta">
+        <p id="product-count">Loading the collection…</p>
+        <p class="live-indicator"><i></i><span id="live-status">Connecting to live inventory</span></p>
+      </div>
+      <div id="product-grid" class="product-grid" aria-live="polite"></div>
+      <button id="load-more" class="load-more" type="button" hidden>Show more</button>
+    </section>
+  </main>
+
+  <footer>
+    <a class="customer-brand footer-brand" href="/customer"><span class="brand-symbol">R</span><span>RetailSync<small>market</small></span></a>
+    <p>A real-time retail experience powered by PostgreSQL and CDC.</p>
+    <a href="/admin">Open replication dashboard →</a>
+  </footer>
+
+  <div id="cart-backdrop" class="cart-backdrop" hidden></div>
+  <aside id="cart-drawer" class="cart-drawer" aria-label="Shopping bag" aria-hidden="true">
+    <div class="drawer-header">
+      <div><span class="kicker">Your selection</span><h2>Shopping bag</h2></div>
+      <button id="cart-close" class="close-button" type="button" aria-label="Close shopping bag">×</button>
+    </div>
+    <div id="cart-items" class="cart-items"></div>
+    <div id="cart-footer" class="cart-footer" hidden>
+      <section class="fulfillment-store" aria-label="Shipping store">
+        <span>Ships from</span>
+        <strong id="cart-store-name">—</strong>
+        <small id="cart-store-location"></small>
+      </section>
+      <div><span>Subtotal</span><strong id="cart-subtotal">£0.00</strong></div>
+      <p>Taxes included. This demo does not collect payment.</p>
+      <button id="checkout-button" class="checkout-button" type="button">Place order</button>
+      <small id="checkout-message" role="status"></small>
+    </div>
+  </aside>
+
+  <dialog id="order-dialog" class="order-dialog">
+    <button id="dialog-close" class="close-button" type="button" aria-label="Close">×</button>
+    <span class="success-mark">✓</span>
+    <span class="kicker">Order confirmed</span>
+    <h2>Thank you for your order.</h2>
+    <p>Your stock was deducted at the source and is now moving through the replication pipelines.</p>
+    <div class="order-reference"><span>Order reference</span><strong id="order-reference"></strong></div>
+    <div class="order-shipping-store"><span>Shipping store</span><strong id="order-store-name"></strong><small id="order-store-location"></small></div>
+    <div class="dialog-actions">
+      <button id="continue-shopping" type="button">Continue shopping</button>
+      <a href="/admin">Watch replication →</a>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

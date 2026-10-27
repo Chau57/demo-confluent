@@ -1,0 +1,13 @@
+{
+  "id": "cross_store_transfer_chain",
+  "title": "Cross-Store Transfer Chain",
+  "description": "Chuỗi chuyển kho dây chuyền: London → Manchester → Birmingham. Minh hoạ mỗi transfer tạo 2 CDC event (deduct + credit) và cả hai balance row phải hội tụ trước khi bước tiếp theo.",
+  "sku": "85123A",
+  "steps": [
+    {"op": "restock",  "store": "London Flagship",   "qty": 60},
+    {"op": "transfer", "from": "London Flagship",    "to": "Manchester North",   "qty": 20},
+    {"op": "transfer", "from": "Manchester North",   "to": "Birmingham Central", "qty": 10},
+    {"op": "sell",     "store": "Birmingham Central", "qty": 4},
+    {"op": "sell",     "store": "Manchester North",   "qty": 6}
+  ]
+}
