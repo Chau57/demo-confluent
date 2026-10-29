@@ -6,6 +6,19 @@ Replicates `retail_source` (host `localhost:5432`) to `retail_confluent_target` 
 
 ## Architecture Overview
 
+There are two deliberately separate ingestion roles:
+
+- **FastAPI producer:** publishes transaction commands to
+  `inventory.commands`; its processor commits the source transaction and emits
+  validated facts to `inventory.events`.
+- **Debezium source connector:** snapshots and tails PostgreSQL WAL for master
+  data (`products`, `stores`, and customers) and persistence replication. JDBC
+  Sink uses those CDC topics to maintain the comparison target.
+
+Flink stock availability consumes `inventory.events`, not the Debezium movement
+topic. This makes the real-time business-event path visible while retaining CDC
+as a separate connector demonstration.
+
 ```
 PostgreSQL Source (port 5432)
   WAL (logical, wal_level=logical)
@@ -54,7 +67,7 @@ confluent/
 │   └── low_stock_alerts.sql           # Flink SQL: Low-stock & stock-recovered alerts
 └── scripts/
     ├── requirements.txt               # Python dependencies for bootstrap producer
-    ├── bootstrap_flink.py             # Publishes opening balances to inventory.opening_balances
+    ├── bootstrap_flink.py             # Publishes opening balances to inventory.opening_balances.v2
     ├── register_connectors.sh         # Linux/Mac bash connector registration
     ├── register_connectors.ps1        # Windows PowerShell connector registration
     ├── deploy_flink_jobs.sh           # Linux/Mac Flink SQL jobs deployer
@@ -132,7 +145,11 @@ Notes (needed for this to work):
 
 ### 4. Seed Flink with Opening Balances
 
-Run the bootstrap producer **once**, before deploying the Flink jobs. It publishes `opening_quantity = balance − SUM(movement deltas)` per store/product to the JSON topic `inventory.opening_balances`. It refuses to run if that topic already has records.
+Run the bootstrap producer **once**, before deploying the Flink jobs. It
+publishes the current source quantity per store/product to the JSON topic
+`inventory.opening_balances.v2`. Future deltas come from FastAPI business facts
+in `inventory.events`. The script refuses to run if the opening topic already
+has records.
 
 ```powershell
 python -m venv .venv

@@ -3,13 +3,10 @@
 confluent/scripts/bootstrap_flink.py
 ─────────────────────────────────────
 Publishes one opening-balance record per (store, product) to the Kafka topic
-`inventory.opening_balances` (JSON). Flink adds these to SUM(quantity_delta) from
-`inventory.inventory_movements`, so available_quantity starts equal to the source.
+`inventory.opening_balances.v2` (JSON). Flink adds future business facts from
+`inventory.events`, so available_quantity starts equal to the source.
 
-opening_quantity = inventory_balances.quantity - SUM(inventory_movements.quantity_delta)
-
-A separate topic is used because `inventory.inventory_movements` is Avro, written by
-Debezium and read by the JDBC sink; JSON records there would break both.
+opening_quantity = inventory_balances.quantity at bootstrap time.
 
 Run it ONCE, before starting the Flink jobs and while no sells/restocks are in flight.
 It refuses to run when the topic already has records, to avoid double counting.
@@ -34,15 +31,11 @@ if not SOURCE_DB_URL:
     sys.exit("SOURCE_DB_URL (or SOURCE_DB_URL_SYNC) is not set; see .env")
 
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092").split(",")
-TOPIC = "inventory.opening_balances"
+TOPIC = "inventory.opening_balances.v2"
 
 OPENING_SQL = """
-SELECT b.store_id, b.product_id,
-       b.quantity - COALESCE(SUM(m.quantity_delta), 0) AS opening_quantity
+SELECT b.store_id, b.product_id, b.quantity AS opening_quantity
 FROM inventory_balances b
-LEFT JOIN inventory_movements m
-       ON m.store_id = b.store_id AND m.product_id = b.product_id
-GROUP BY b.store_id, b.product_id, b.quantity
 ORDER BY b.store_id, b.product_id
 """
 

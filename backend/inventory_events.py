@@ -19,6 +19,7 @@ from database import confluent_engine
 logger = logging.getLogger(__name__)
 
 BALANCE_TOPIC = "inventory.inventory_balances"
+APPLICATION_EVENTS_TOPIC = "inventory.events"
 TARGET_CHANNEL = "retailsync_inventory_applied"
 RETRY_DELAY_S = 5
 KEEPALIVE_S = 15
@@ -43,11 +44,12 @@ def _publish(event: dict[str, Any]) -> None:
             pass
 
 
-async def _consume_balance_topic() -> None:
-    """Emit an event as soon as Debezium publishes a balance change to Kafka."""
+async def _consume_inventory_topics() -> None:
+    """Emit app-produced facts and downstream Debezium CDC events to browsers."""
     while True:
         consumer = AIOKafkaConsumer(
             BALANCE_TOPIC,
+            APPLICATION_EVENTS_TOPIC,
             bootstrap_servers=settings.kafka_bootstrap,
             group_id=None,
             auto_offset_reset="latest",
@@ -56,23 +58,29 @@ async def _consume_balance_topic() -> None:
         )
         try:
             await consumer.start()
-            logger.info("Inventory event feed connected to %s", BALANCE_TOPIC)
-            _publish({"stage": "kafka_connected", "topic": BALANCE_TOPIC})
+            logger.info("Inventory event feed connected to app and CDC topics")
+            _publish({"stage": "kafka_connected", "topics": [APPLICATION_EVENTS_TOPIC, BALANCE_TOPIC]})
             async for message in consumer:
-                _publish(
-                    {
-                        "stage": "confluent_received",
-                        "topic": message.topic,
-                        "partition": message.partition,
-                        "offset": message.offset,
-                        "timestamp": message.timestamp,
-                    }
-                )
+                event = {
+                    "stage": "application_event_received" if message.topic == APPLICATION_EVENTS_TOPIC else "confluent_received",
+                    "topic": message.topic,
+                    "partition": message.partition,
+                    "offset": message.offset,
+                    "timestamp": message.timestamp,
+                }
+                if message.topic == APPLICATION_EVENTS_TOPIC and message.value:
+                    try:
+                        value = json.loads(message.value)
+                        if isinstance(value, dict):
+                            event.update(value)
+                    except (ValueError, UnicodeDecodeError):
+                        pass
+                _publish(event)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning("Inventory Kafka feed unavailable (%s); retrying", type(exc).__name__)
-            _publish({"stage": "kafka_reconnecting", "topic": BALANCE_TOPIC})
+            _publish({"stage": "kafka_reconnecting", "topics": [APPLICATION_EVENTS_TOPIC, BALANCE_TOPIC]})
         finally:
             try:
                 await consumer.stop()
@@ -176,7 +184,7 @@ async def _listen_for_target_applies() -> None:
 async def start() -> None:
     if _tasks:
         return
-    _tasks.append(asyncio.create_task(_consume_balance_topic()))
+    _tasks.append(asyncio.create_task(_consume_inventory_topics()))
     _tasks.append(asyncio.create_task(_listen_for_target_applies()))
 
 

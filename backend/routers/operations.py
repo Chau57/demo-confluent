@@ -12,15 +12,18 @@ defined in the constitution:
   5. Update InventoryBalance quantity + version + updated_at
 """
 
+import contextvars
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database import get_source_db
+import inventory_command_bus
+from database import SourceSession, get_source_db
 from models import InventoryBalance, InventoryMovement, MovementTypeEnum
 from schemas import (
     CheckoutLineResponse,
@@ -35,6 +38,25 @@ from schemas import (
 )
 
 router = APIRouter(prefix="/inventory", tags=["Operations"])
+
+# Public endpoints publish to Kafka. The command processor sets this flag while
+# invoking the same transaction code so commands are not re-published.
+_processing_command: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "processing_inventory_command", default=False
+)
+
+
+async def _submit(operation_type: str, body: Any, response_type: type[Any]) -> Any:
+    try:
+        response = await inventory_command_bus.submit(
+            operation_type,
+            body.model_dump(mode="json"),
+        )
+    except inventory_command_bus.CommandBusUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except inventory_command_bus.CommandRejected as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return response_type(**response)
 
 
 # ── Domain errors ─────────────────────────────────────────────────────────────
@@ -121,6 +143,8 @@ async def checkout(
     body: CheckoutRequest,
     db: AsyncSession = Depends(get_source_db),
 ) -> CheckoutResponse:
+    if not _processing_command.get():
+        return await _submit("checkout", body, CheckoutResponse)
     try:
         async with db.begin():
             # One operation id represents the whole cart. Seeing any matching
@@ -197,6 +221,102 @@ async def checkout(
         raise HTTPException(status_code=409, detail="Duplicate operation_id")
 
 
+def _event(
+    *, operation_id: uuid.UUID, event_type: str, store_id: uuid.UUID,
+    product_id: uuid.UUID, quantity_delta: int, new_quantity: int,
+    version: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "event_id": str(uuid.uuid4()), "operation_id": str(operation_id),
+        "event_type": event_type, "store_id": str(store_id),
+        "product_id": str(product_id), "quantity_delta": quantity_delta,
+        "new_quantity": new_quantity, "version": version,
+        "occurred_at": _now().isoformat(), "producer": "fastapi",
+    }
+
+
+async def process_inventory_command(command: dict[str, Any]) -> dict[str, Any]:
+    """Execute a Kafka command against the source DB and emit domain facts."""
+    operation_id = str(command.get("operation_id", ""))
+    operation_type = str(command.get("operation_type", ""))
+    payload = command.get("payload")
+    if not isinstance(payload, dict):
+        return {"ok": False, "operation_id": operation_id, "status_code": 422,
+                "detail": "Command payload must be an object", "events": []}
+
+    token = _processing_command.set(True)
+    try:
+        async with SourceSession() as db:
+            if operation_type == "sell":
+                body = SellRequest(**payload)
+                result = await sell(body, db)
+                events = [_event(operation_id=body.operation_id, event_type="InventorySold",
+                    store_id=body.store_id, product_id=body.product_id,
+                    quantity_delta=-body.quantity, new_quantity=result.new_quantity,
+                    version=result.version)]
+            elif operation_type == "restock":
+                body = RestockRequest(**payload)
+                result = await restock(body, db)
+                events = [_event(operation_id=body.operation_id, event_type="InventoryRestocked",
+                    store_id=body.store_id, product_id=body.product_id,
+                    quantity_delta=body.quantity, new_quantity=result.new_quantity,
+                    version=result.version)]
+            elif operation_type == "return":
+                body = ReturnRequest(**payload)
+                result = await return_products(body, db)
+                events = [_event(operation_id=body.operation_id, event_type="InventoryReturned",
+                    store_id=body.store_id, product_id=body.product_id,
+                    quantity_delta=body.quantity, new_quantity=result.new_quantity,
+                    version=result.version)]
+            elif operation_type == "transfer":
+                body = TransferRequest(**payload)
+                result = await transfer(body, db)
+                events = [
+                    _event(operation_id=body.operation_id, event_type="InventoryTransferredOut",
+                        store_id=body.from_store_id, product_id=body.product_id,
+                        quantity_delta=-body.quantity, new_quantity=result.from_new_quantity),
+                    _event(operation_id=body.operation_id, event_type="InventoryTransferredIn",
+                        store_id=body.to_store_id, product_id=body.product_id,
+                        quantity_delta=body.quantity, new_quantity=result.to_new_quantity),
+                ]
+            elif operation_type == "checkout":
+                body = CheckoutRequest(**payload)
+                result = await checkout(body, db)
+                events = [_event(operation_id=body.operation_id, event_type="InventorySold",
+                    store_id=body.store_id, product_id=line.product_id,
+                    quantity_delta=-line.quantity, new_quantity=line.new_quantity,
+                    version=line.version) for line in result.lines]
+            else:
+                return {"ok": False, "operation_id": operation_id, "status_code": 422,
+                        "detail": f"Unknown inventory operation: {operation_type}", "events": []}
+    except HTTPException as exc:
+        return {"ok": False, "operation_id": operation_id, "status_code": exc.status_code,
+                "detail": str(exc.detail), "events": []}
+    except ValueError as exc:
+        return {"ok": False, "operation_id": operation_id, "status_code": 422,
+                "detail": str(exc), "events": []}
+    finally:
+        _processing_command.reset(token)
+
+    return {"ok": True, "operation_id": operation_id, "operation_type": operation_type,
+            "response": result.model_dump(mode="json"), "events": events}
+
+
+@router.get("/command-bus/status", summary="Get inventory Kafka command bus status",
+            description="Reports whether the FastAPI producer and command processor are connected.")
+async def command_bus_status() -> dict[str, Any]:
+    return inventory_command_bus.status()
+
+
+@router.get("/operations/{operation_id}", summary="Get a processed inventory command result",
+            description="Returns the latest result for an operation handled by this demo instance.")
+async def operation_result(operation_id: uuid.UUID) -> dict[str, Any]:
+    result = inventory_command_bus.get_result(str(operation_id))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Operation result not found")
+    return result
+
+
 # ── Sell ──────────────────────────────────────────────────────────────────────
 
 @router.post(
@@ -209,6 +329,8 @@ async def sell(
     body: SellRequest,
     db: AsyncSession = Depends(get_source_db),
 ) -> MutationResponse:
+    if not _processing_command.get():
+        return await _submit("sell", body, MutationResponse)
     try:
         async with db.begin():
             # Step 1 — idempotency
@@ -268,6 +390,8 @@ async def restock(
     body: RestockRequest,
     db: AsyncSession = Depends(get_source_db),
 ) -> MutationResponse:
+    if not _processing_command.get():
+        return await _submit("restock", body, MutationResponse)
     try:
         async with db.begin():
             await _check_idempotency(db, body.operation_id, body.store_id, body.product_id)
@@ -315,6 +439,8 @@ async def return_products(
     body: ReturnRequest,
     db: AsyncSession = Depends(get_source_db),
 ) -> MutationResponse:
+    if not _processing_command.get():
+        return await _submit("return", body, MutationResponse)
     try:
         async with db.begin():
             await _check_idempotency(db, body.operation_id, body.store_id, body.product_id)
@@ -365,6 +491,8 @@ async def transfer(
     body: TransferRequest,
     db: AsyncSession = Depends(get_source_db),
 ) -> TransferResponse:
+    if not _processing_command.get():
+        return await _submit("transfer", body, TransferResponse)
     try:
         async with db.begin():
             # Idempotency: check for either movement leg with this operation_id

@@ -331,7 +331,7 @@ function connectInventoryEvents() {
   const eventSource = new EventSource("/api/events/inventory");
   eventSource.addEventListener("inventory", (event) => {
     const message = JSON.parse(event.data);
-    if (message.stage !== "confluent_received" && message.stage !== "target_applied") return;
+    if (!["application_event_received", "confluent_received", "target_applied"].includes(message.stage)) return;
     if (inventoryRefreshTimer) return;
     inventoryRefreshTimer = setTimeout(async () => {
       inventoryRefreshTimer = null;

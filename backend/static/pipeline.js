@@ -27,9 +27,10 @@ let _currentStepCount = 0;
 let _totalStepCount   = 0;
 
 // Node state: "idle" | "active" | "done" | "error"
-const NODES   = ["source", "debezium", "kafka", "target"];
-const ARROWS  = ["wal", "kafka", "sink"];          // pipe-arrow IDs (without "parrow-")
+const NODES   = ["producer", "kafka", "source", "debezium", "target"];
+const ARROWS  = ["command", "apply", "cdc", "sink"];
 const LABELS  = {
+  producer: { idle: "Idle", active: "Producing...", done: "Command sent", error: "Error" },
   source:   { idle: "Idle",        active: "Writing…",    done: "Committed",    error: "Error" },
   debezium: { idle: "Idle",        active: "Reading WAL…", done: "Event emitted", error: "Error" },
   kafka:    { idle: "Idle",        active: "Publishing…", done: "In topic",     error: "Error" },
@@ -187,16 +188,21 @@ function renderPipelineLog(log) {
 function onInventoryEvent(message) {
   if (!_pipelineRunning) return;
   const stage = message.stage;
-  if (stage === "confluent_received") {
+  if (stage === "application_event_received") {
+    setNodeState("producer", "done");
+    setArrowFlowing("command", true);
+    setNodeState("kafka", "done");
+    setArrowFlowing("apply", true);
+    setNodeState("source", "done");
+    setArrowFlowing("cdc", true);
+    setNodeState("debezium", "active");
+  } else if (stage === "confluent_received") {
     // Data has arrived in Kafka — animate debezium→kafka segment
     setNodeState("debezium", "done");
-    setArrowFlowing("kafka", true);
-    setNodeState("kafka", "active");
+    setArrowFlowing("sink", true);
+    setNodeState("target", "active");
   } else if (stage === "target_applied") {
     // JDBC Sink has committed to Target
-    setArrowFlowing("sink", true);
-    setNodeState("kafka", "done");
-    setNodeState("target", "active");
     setTimeout(() => setNodeState("target", "done"), 700);
   }
 }
@@ -215,9 +221,7 @@ async function pollPipelineDemo() {
       // Animate the currently-executing step in the diagram
       const last = log.steps[log.steps.length - 1];
       if (last && !last.error) {
-        setNodeState("source", "done");
-        setArrowFlowing("wal", true);
-        setNodeState("debezium", "active");
+        setNodeState("producer", "active");
       }
       _pipelineTimer = setTimeout(pollPipelineDemo, 1000);
       return;

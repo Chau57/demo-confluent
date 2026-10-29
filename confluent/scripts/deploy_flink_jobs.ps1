@@ -6,7 +6,9 @@ Write-Host "=== Deploying Flink SQL Jobs ==="
 
 $topics = @(
     "inventory.raw_customers", "inventory.raw_sales", "inventory.raw_inventory",
-    "inventory.raw_shipments", "inventory.raw_sensors", "transform.inventory"
+    "inventory.raw_shipments", "inventory.raw_sensors", "transform.inventory",
+    "inventory.commands", "inventory.events", "inventory.command-results",
+    "inventory.opening_balances.v2"
 )
 foreach ($topic in $topics) {
     docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic $topic --partitions 1 --replication-factor 1 | Out-Null

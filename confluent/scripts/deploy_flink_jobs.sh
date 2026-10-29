@@ -8,7 +8,7 @@ echo "=== Deploying Flink SQL Jobs ==="
 
 topics=(
   inventory.raw_customers inventory.raw_sales inventory.raw_inventory inventory.raw_shipments inventory.raw_sensors
-  transform.inventory
+  transform.inventory inventory.commands inventory.events inventory.command-results inventory.opening_balances.v2
 )
 for topic in "${topics[@]}"; do
   docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \

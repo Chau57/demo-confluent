@@ -117,8 +117,38 @@
 
         <!-- Pipeline flow diagram -->
         <div class="pipeline-diagram" aria-label="Pipeline flow">
-          <div class="pnode" id="pnode-source">
+          <div class="pnode" id="pnode-producer">
             <div class="pnode-icon source">▤</div>
+            <div class="pnode-body">
+              <strong>FastAPI</strong>
+              <small>Kafka producer</small>
+              <span class="pnode-status" id="pstatus-producer">Idle</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" id="parrow-command">
+            <div class="pipe-line"></div>
+            <div class="pipe-label">inventory.commands</div>
+            <div class="pipe-packet" id="packet-wal"></div>
+          </div>
+
+          <div class="pnode" id="pnode-kafka">
+            <div class="pnode-icon debezium">⧉</div>
+            <div class="pnode-body">
+              <strong>Kafka</strong>
+              <small>Commands + events</small>
+              <span class="pnode-status" id="pstatus-kafka">Idle</span>
+            </div>
+          </div>
+
+          <div class="pipe-arrow" id="parrow-apply">
+            <div class="pipe-line"></div>
+            <div class="pipe-label">Command processor</div>
+            <div class="pipe-packet" id="packet-kafka"></div>
+          </div>
+
+          <div class="pnode" id="pnode-source">
+            <div class="pnode-icon kafka">◈</div>
             <div class="pnode-body">
               <strong>PostgreSQL</strong>
               <small>Source of truth</small>
@@ -126,44 +156,29 @@
             </div>
           </div>
 
-          <div class="pipe-arrow" id="parrow-wal">
+          <div class="pipe-arrow" id="parrow-cdc">
             <div class="pipe-line"></div>
-            <div class="pipe-label">WAL / logical replication</div>
-            <div class="pipe-packet" id="packet-wal"></div>
+            <div class="pipe-label">WAL / CDC</div>
+            <div class="pipe-packet" id="packet-sink"></div>
           </div>
 
           <div class="pnode" id="pnode-debezium">
-            <div class="pnode-icon debezium">⧉</div>
+            <div class="pnode-icon confluent">▦</div>
             <div class="pnode-body">
               <strong>Debezium</strong>
-              <small>CDC connector</small>
+              <small>Source connector</small>
               <span class="pnode-status" id="pstatus-debezium">Idle</span>
-            </div>
-          </div>
-
-          <div class="pipe-arrow" id="parrow-kafka">
-            <div class="pipe-line"></div>
-            <div class="pipe-label">Avro + Schema Registry</div>
-            <div class="pipe-packet" id="packet-kafka"></div>
-          </div>
-
-          <div class="pnode" id="pnode-kafka">
-            <div class="pnode-icon kafka">◈</div>
-            <div class="pnode-body">
-              <strong>Kafka</strong>
-              <small>inventory.inventory_balances</small>
-              <span class="pnode-status" id="pstatus-kafka">Idle</span>
             </div>
           </div>
 
           <div class="pipe-arrow" id="parrow-sink">
             <div class="pipe-line"></div>
-            <div class="pipe-label">JDBC Sink · upsert</div>
-            <div class="pipe-packet" id="packet-sink"></div>
+            <div class="pipe-label">Kafka + JDBC Sink</div>
+            <div class="pipe-packet"></div>
           </div>
 
           <div class="pnode" id="pnode-target">
-            <div class="pnode-icon confluent">▦</div>
+            <div class="pnode-icon confluent">DB</div>
             <div class="pnode-body">
               <strong>PostgreSQL</strong>
               <small>Confluent target</small>

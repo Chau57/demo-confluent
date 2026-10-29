@@ -1,12 +1,39 @@
 # RetailSync — Confluent CDC demo
 
-RetailSync demonstrates a complete local change-data-capture pipeline:
+RetailSync demonstrates a hybrid real-time Confluent architecture. FastAPI is
+the producer for transactional commands (`sell`, `checkout`, `restock`,
+`return`, and `transfer`), while Debezium is the source connector for database
+CDC and master/reference data.
 
-```text
-PostgreSQL Source → Debezium → Kafka → JDBC Sink → PostgreSQL Target
+```mermaid
+flowchart LR
+    UI[Customer / Admin UI] --> API[FastAPI producer]
+    API -->|inventory.commands| K[(Kafka)]
+    K --> PROC[Inventory command processor]
+    PROC -->|atomic transaction| SRC[(PostgreSQL source)]
+    PROC -->|inventory.events| K
+
+    SRC -->|products / customers / stores + persisted state| DBZ[Debezium source connector]
+    DBZ --> K
+    K --> JDBC[JDBC sink connector]
+    JDBC --> TGT[(PostgreSQL target)]
+    K --> FLINK[Flink SQL]
+    FLINK -->|availability / alerts| UI
 ```
 
-The FastAPI application writes inventory transactions only to the source database. Debezium captures committed WAL changes, Kafka transports them, and JDBC Sink materializes the current state in the Confluent target. Optional Flink jobs provide transformations and low-stock analytics.
+The HTTP response remains synchronous for the demo UI: the API publishes a
+command and waits for its Kafka consumer result. A successful processor commit
+emits an `inventory.events` business fact. Debezium independently captures the
+source WAL, and JDBC Sink materializes the replicated target used by the lag
+comparison dashboard.
+
+| Responsibility | Component | Main topics |
+|---|---|---|
+| Transaction producer | FastAPI | `inventory.commands` |
+| Transaction processor / fact producer | FastAPI worker | `inventory.events`, `inventory.command-results` |
+| Source/master-data connector | Debezium Kafka Connect | `inventory.products`, `inventory.stores`, `inventory.raw_customers`, plus persistence CDC topics |
+| Target materialization | JDBC Sink connector | Consumes Debezium CDC topics |
+| Real-time analytics | Flink SQL | Consumes `inventory.events` |
 
 ## Interfaces
 
@@ -111,7 +138,8 @@ CONFLUENT_TARGET_DB_URL=postgresql+asyncpg://retail_user:retail_pass@localhost:5
 
 ## What to verify
 
-- Inventory operations commit atomically in the source.
+- Inventory operations pass through Kafka and commit atomically in the source.
+- `/api/inventory/command-bus/status` reports `ready: true`.
 - Debezium and JDBC Sink connectors report `RUNNING`.
 - Source and Confluent target quantities and versions converge.
 - `/api/comparison/validate` reports all rows in sync.
@@ -120,7 +148,14 @@ CONFLUENT_TARGET_DB_URL=postgresql+asyncpg://retail_user:retail_pass@localhost:5
 
 ## Optional Flink path
 
-The Flink jobs consume raw CDC topics and produce transformed topics, stock availability, and low-stock alerts. They do not write the primary inventory state used by the storefront. See [confluent/README.md](confluent/README.md) and [specs/setup-flink-pipeline.md](specs/setup-flink-pipeline.md).
+The stock-availability job consumes FastAPI business facts from
+`inventory.events`; the transform demos continue to consume raw CDC topics.
+Flink produces derived availability and low-stock topics and does not write the
+primary inventory state used by the storefront. Before the first deployment,
+run `confluent/scripts/bootstrap_flink.py` once to publish the current opening
+balances to `inventory.opening_balances.v2`. See
+[confluent/README.md](confluent/README.md) and
+[specs/setup-flink-pipeline.md](specs/setup-flink-pipeline.md).
 
 ## Ports
 

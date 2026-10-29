@@ -29,6 +29,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+import flink_feed
+import inventory_command_bus
 import inventory_events
 from database import dispose_all_engines
 from routers import comparison, demo, inventory, load_test, operations, products, stores, transforms
@@ -36,11 +38,15 @@ from routers import comparison, demo, inventory, load_test, operations, products
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # type: ignore[type-arg]
-    # Startup: engines are lazy; start the Confluent-to-browser event bridge.
+    # Kafka is part of the write path: API commands are produced first, then
+    # this process consumes and applies them to the source database.
+    await inventory_command_bus.start(operations.process_inventory_command)
     await inventory_events.start()
+    flink_feed.start()
     yield
-    # Shutdown: stop the event bridge, then close all connection pools.
+    await flink_feed.stop()
     await inventory_events.stop()
+    await inventory_command_bus.stop()
     await dispose_all_engines()
 
 
@@ -70,6 +76,7 @@ app.include_router(stores.router, prefix="/api")
 app.include_router(inventory.router, prefix="/api")
 app.include_router(operations.router, prefix="/api")
 app.include_router(comparison.router, prefix="/api")
+app.include_router(comparison.flink_router, prefix="/api")
 app.include_router(load_test.router, prefix="/api")
 app.include_router(demo.router, prefix="/api")
 app.include_router(transforms.router, prefix="/api")

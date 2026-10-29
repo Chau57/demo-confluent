@@ -400,7 +400,10 @@ function connectInventoryEvents() {
     if (typeof window.pipelineOnInventoryEvent === "function") {
       window.pipelineOnInventoryEvent(message);
     }
-    if (message.stage === "confluent_received") {
+    if (message.stage === "application_event_received") {
+      $("refresh-state").textContent = "FastAPI event received by Kafka";
+      scheduleRefresh();
+    } else if (message.stage === "confluent_received") {
       $("refresh-state").textContent = "Confluent event received";
       scheduleRefresh();
     } else if (message.stage === "target_applied") {
