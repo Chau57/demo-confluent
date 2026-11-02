@@ -327,26 +327,8 @@ function showToast(message) {
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 2800);
 }
 
-function connectInventoryEvents() {
-  const eventSource = new EventSource("/api/events/inventory");
-  eventSource.addEventListener("inventory", (event) => {
-    const message = JSON.parse(event.data);
-    if (!["application_event_received", "confluent_received", "target_applied"].includes(message.stage)) return;
-    if (inventoryRefreshTimer) return;
-    inventoryRefreshTimer = setTimeout(async () => {
-      inventoryRefreshTimer = null;
-      await loadInventory({ quiet: true });
-    }, 150);
-  });
-  eventSource.onerror = () => {
-    $("live-status").textContent = "Live updates reconnecting";
-    document.querySelector(".live-indicator").classList.add("error");
-  };
-  eventSource.onopen = () => {
-    document.querySelector(".live-indicator").classList.remove("error");
-    $("live-status").textContent = "Live Â· connected";
-    loadInventory({ quiet: true });
-  };
+function startInventoryRefresh() {
+  inventoryRefreshTimer = setInterval(() => loadInventory({ quiet: true }), 5000);
 }
 
 async function checkout() {
@@ -450,7 +432,7 @@ async function initialise() {
     $("store-select").disabled = stores.length === 0;
     renderCategories();
     await loadInventory();
-    connectInventoryEvents();
+    startInventoryRefresh();
   } catch (error) {
     $("product-count").textContent = "The collection could not be loaded.";
     $("live-status").textContent = "Store unavailable";

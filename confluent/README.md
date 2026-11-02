@@ -109,12 +109,11 @@ Get-Content confluent/verify_prerequisites.sql -Raw | docker exec -i retail-sour
 
 ### 2. Start Kafka, Connect, and Flink Services
 
-Flink needs the Kafka and Avro connector jars (not in the stock image, gitignored). Download them once:
+Flink needs the Kafka and Avro connector jars (not in the stock image, gitignored). Acquire and
+SHA-256 verify the pinned artifacts (also run automatically by the provision script):
 
-```powershell
-New-Item -ItemType Directory -Force confluent\flink\lib | Out-Null
-Invoke-WebRequest -OutFile confluent\flink\lib\flink-sql-connector-kafka-3.1.0-1.18.jar https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.1.0-1.18/flink-sql-connector-kafka-3.1.0-1.18.jar
-Invoke-WebRequest -OutFile confluent\flink\lib\flink-sql-avro-confluent-registry-1.18.1.jar https://repo1.maven.org/maven2/org/apache/flink/flink-sql-avro-confluent-registry/1.18.1/flink-sql-avro-confluent-registry-1.18.1.jar
+```bash
+./infrastructure/scripts/acquire-flink-jars.sh
 ```
 
 ```bash

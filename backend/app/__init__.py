@@ -1,0 +1,1 @@
+"""RetailSync backend application package."""

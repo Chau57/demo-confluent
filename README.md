@@ -1,19 +1,53 @@
 # RetailSync — Confluent CDC demo
 
-RetailSync demonstrates a hybrid real-time Confluent architecture. FastAPI is
-the producer for transactional commands (`sell`, `checkout`, `restock`,
-`return`, and `transfer`), while Debezium is the source connector for database
-CDC and master/reference data.
+> **Foundation migration:** the checked-in application is the earlier inventory CDC lab.
+> The approved RetailSync MVP target, ownership boundaries, and incremental migration plan are
+> defined in [`specs/001-foundation.md`](specs/001-foundation.md) and
+> [`docs/architecture.md`](docs/architecture.md). The application code is intentionally not
+> rewritten wholesale during SPEC-001.
+
+The canonical local infrastructure lifecycle is:
+
+```bash
+./infrastructure/scripts/provision.sh
+./infrastructure/scripts/deploy.sh connectors   # enabled as SPEC-003/004 artifacts land
+./infrastructure/scripts/status.sh
+./infrastructure/scripts/destroy.sh             # dry run; preserves data
+./infrastructure/scripts/destroy.sh --execute    # confirmed removal; preserves volumes
+```
+
+Use `--volumes` with `destroy.sh --execute` only when persistent local data should also be
+deleted. Volume deletion additionally requires `--confirm-volumes=delete-retailsync-volumes`.
+These scripts do not provision, inspect, or remove Confluent Cloud resources. `provision.sh`
+downloads and SHA-256 verifies the version-pinned Flink connector JARs before starting Compose.
+The deploy wrapper currently refuses to deploy the old `inventory.*` lab unless the operator
+explicitly sets `RETAILSYNC_ALLOW_LEGACY_DEPLOY=true`.
+
+## Python Kafka smoke test
+
+The repository includes a small connectivity test following Confluent's official Python client
+guide. It creates `retailsync.python-smoke`, produces one keyed JSON event, consumes the same
+event with a unique group, and closes both clients cleanly.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r scripts\requirements-kafka.txt
+$env:KAFKA_BOOTSTRAP = "localhost:9092"
+.\.venv\Scripts\python.exe scripts\kafka_smoke.py
+```
+
+For Confluent Cloud, also set `KAFKA_SECURITY_PROTOCOL=SASL_SSL`,
+`KAFKA_SASL_MECHANISM=PLAIN`, and the cluster API key/secret variables documented in
+`infrastructure/.env.example`. The smoke test never creates a cluster or other paid resource.
+
+RetailSync demonstrates a hybrid real-time Confluent architecture. FastAPI commits
+transactional operations directly to PostgreSQL. Debezium then captures committed database
+changes for Kafka, replication, and downstream Flink processing.
 
 ```mermaid
 flowchart LR
-    UI[Customer / Admin UI] --> API[FastAPI producer]
-    API -->|inventory.commands| K[(Kafka)]
-    K --> PROC[Inventory command processor]
-    PROC -->|atomic transaction| SRC[(PostgreSQL source)]
-    PROC -->|inventory.events| K
-
-    SRC -->|products / customers / stores + persisted state| DBZ[Debezium source connector]
+    UI[Customer / Admin UI] --> API[FastAPI]
+    API -->|atomic transaction| SRC[(PostgreSQL source)]
+    SRC -->|committed WAL| DBZ[Debezium source connector]
     DBZ --> K
     K --> JDBC[JDBC sink connector]
     JDBC --> TGT[(PostgreSQL target)]
@@ -21,16 +55,13 @@ flowchart LR
     FLINK -->|availability / alerts| UI
 ```
 
-The HTTP response remains synchronous for the demo UI: the API publishes a
-command and waits for its Kafka consumer result. A successful processor commit
-emits an `inventory.events` business fact. Debezium independently captures the
-source WAL, and JDBC Sink materializes the replicated target used by the lag
-comparison dashboard.
+The HTTP response depends only on the source PostgreSQL transaction. Kafka, connectors, Flink,
+and the target database may be unavailable without blocking inventory writes. Debezium captures
+the committed source WAL, and JDBC Sink materializes the replicated target independently.
 
 | Responsibility | Component | Main topics |
 |---|---|---|
-| Transaction producer | FastAPI | `inventory.commands` |
-| Transaction processor / fact producer | FastAPI worker | `inventory.events`, `inventory.command-results` |
+| Transaction owner | FastAPI + PostgreSQL | Source tables and atomic inventory movements |
 | Source/master-data connector | Debezium Kafka Connect | `inventory.products`, `inventory.stores`, `inventory.raw_customers`, plus persistence CDC topics |
 | Target materialization | JDBC Sink connector | Consumes Debezium CDC topics |
 | Real-time analytics | Flink SQL | Consumes `inventory.events` |
@@ -38,16 +69,15 @@ comparison dashboard.
 ## Interfaces
 
 - Customer storefront: `http://localhost:8000/customer`
-- Admin and replication dashboard: `http://localhost:8000/admin`
-- Five-route CDC dashboard: `http://localhost:8000/transforms`
 - FastAPI documentation: `http://localhost:8000/docs`
 - Confluent Control Center: `http://localhost:9021`
 - Kafka Connect API: `http://localhost:8083`
 
-## Five-dataset transport demo
+## Five-dataset transport pipeline
 
-The `/transforms` page demonstrates five independent dataset routes from the
-same PostgreSQL source to the same target. Transformation is optional:
+The infrastructure supports five independent dataset routes from the same PostgreSQL source
+to the same target. These routes are operated through connector and Flink tooling rather than
+through backend dashboard endpoints:
 
 | Route | Source topic | Processing | Target table |
 |---|---|---|---|
@@ -129,7 +159,8 @@ Verify the pipeline:
 .\confluent\run_replication_tests.ps1
 ```
 
-The two required application database URLs are:
+The backend requires only the source database URL. Pipeline tools may separately use the target
+database URL:
 
 ```dotenv
 SOURCE_DB_URL=postgresql+asyncpg://retail_user:retail_pass@localhost:5432/retail_source
@@ -138,13 +169,10 @@ CONFLUENT_TARGET_DB_URL=postgresql+asyncpg://retail_user:retail_pass@localhost:5
 
 ## What to verify
 
-- Inventory operations pass through Kafka and commit atomically in the source.
-- `/api/inventory/command-bus/status` reports `ready: true`.
+- Inventory operations commit atomically in the source without waiting for Kafka.
 - Debezium and JDBC Sink connectors report `RUNNING`.
 - Source and Confluent target quantities and versions converge.
-- `/api/comparison/validate` reports all rows in sync.
-- Load tests return Confluent max, average, p50, and p95 lag.
-- The event bridge updates the browser when Kafka receives a change and when the target applies it.
+- The storefront refreshes source inventory without depending on Kafka availability.
 
 ## Optional Flink path
 

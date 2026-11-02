@@ -108,16 +108,10 @@ services:
     container_name: retail-backend
     environment:
       SOURCE_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-source:5432/retail_source
-      CONFLUENT_TARGET_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-confluent-target:5432/retail_confluent_target
-      KAFKA_BOOTSTRAP: kafka:29092
     ports:
       - "8000:8000"
     depends_on:
-      kafka:
-        condition: service_healthy
       postgres-source:
-        condition: service_healthy
-      postgres-confluent-target:
         condition: service_healthy
     volumes:
       - ./data:/app/data

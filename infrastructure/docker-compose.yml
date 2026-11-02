@@ -1,0 +1,9 @@
+# Canonical RetailSync local entry point.
+# The two legacy root files are treated as one Compose model while they are
+# incrementally consolidated by later specifications.
+name: retailsync
+
+include:
+  - path:
+      - ../docker-compose.yml
+      - ../docker-compose.confluent.yml
