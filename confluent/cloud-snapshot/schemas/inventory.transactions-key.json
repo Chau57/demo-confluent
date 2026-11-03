@@ -1,0 +1,6 @@
+﻿{
+    "subject":  "inventory.transactions-key",
+    "version":  1,
+    "id":  100001,
+    "schema":  "{\"type\":\"record\",\"name\":\"inventory_transactions_key\",\"namespace\":\"org.apache.flink.avro.generated.record\",\"fields\":[{\"name\":\"sku\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"branch\",\"type\":[\"null\",\"string\"],\"default\":null}]}"
+}

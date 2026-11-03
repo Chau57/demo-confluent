@@ -23,6 +23,17 @@ downloads and SHA-256 verifies the version-pinned Flink connector JARs before st
 The deploy wrapper currently refuses to deploy the old `inventory.*` lab unless the operator
 explicitly sets `RETAILSYNC_ALLOW_LEGACY_DEPLOY=true`.
 
+Apply source schema migrations and load deterministic business data with:
+
+```bash
+alembic upgrade head
+python db/seeds/seed.py
+```
+
+The seed is repeatable and creates 3 stores, 200 products, 100 customers, and 600 opening
+balances. The React + TypeScript + Tailwind UI source is in `frontend/`; use `npm run dev` for
+local UI development or `npm run build` for a production bundle.
+
 ## Python Kafka smoke test
 
 The repository includes a small connectivity test following Confluent's official Python client
@@ -62,7 +73,7 @@ the committed source WAL, and JDBC Sink materializes the replicated target indep
 | Responsibility | Component | Main topics |
 |---|---|---|
 | Transaction owner | FastAPI + PostgreSQL | Source tables and atomic inventory movements |
-| Source/master-data connector | Debezium Kafka Connect | `inventory.products`, `inventory.stores`, `inventory.raw_customers`, plus persistence CDC topics |
+| Source/master-data connector | Debezium Kafka Connect | Governed `retailsync.cdc.<table>` Avro envelopes |
 | Target materialization | JDBC Sink connector | Consumes Debezium CDC topics |
 | Real-time analytics | Flink SQL | Consumes `inventory.events` |
 
@@ -73,25 +84,12 @@ the committed source WAL, and JDBC Sink materializes the replicated target indep
 - Confluent Control Center: `http://localhost:9021`
 - Kafka Connect API: `http://localhost:8083`
 
-## Five-dataset transport pipeline
+## CDC replication
 
-The infrastructure supports five independent dataset routes from the same PostgreSQL source
-to the same target. These routes are operated through connector and Flink tooling rather than
-through backend dashboard endpoints:
-
-| Route | Source topic | Processing | Target table |
-|---|---|---|---|
-| Customers | `inventory.raw_customers` | Direct CDC replication | `raw_customers` |
-| Sales | `inventory.raw_sales` | Direct CDC replication | `raw_sales` |
-| Inventory | `inventory.raw_inventory` | Flink stock classification and replenishment calculation | `inventory_health` |
-| Shipments | `inventory.raw_shipments` | Direct CDC replication | `raw_shipments` |
-| Sensors | `inventory.raw_sensors` | Direct CDC replication | `raw_sensors` |
-
-Provision or upgrade these routes after starting Docker:
-
-```powershell
-.\scripts\setup_transform_demo.ps1
-```
+Debezium snapshots and tails the ten allowlisted RetailSync source/reference tables. Full
+Debezium envelopes are retained on compacted `retailsync.cdc.<table>` topics; JDBC sinks
+unwrap at the target boundary, upsert by Avro record key, and hard-delete on tombstones.
+See [the CDC contracts](docs/cdc-contracts.md) and [local operations](confluent/README.md).
 
 ## Repository layout
 

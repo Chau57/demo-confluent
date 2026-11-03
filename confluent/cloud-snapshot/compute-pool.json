@@ -1,0 +1,12 @@
+﻿{
+  "is_current": false,
+  "id": "lfcp-doz3jy7",
+  "name": "retailsync-pool",
+  "cloud": "AWS",
+  "environment": "env-rgnp6k",
+  "max_cfu": 5,
+  "region": "us-east-1",
+  "currrent_cfu": 1,
+  "status": "PROVISIONED",
+  "default_pool": false
+}

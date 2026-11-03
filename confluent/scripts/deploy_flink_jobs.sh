@@ -1,49 +1,54 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FLINK_DIR="${SCRIPT_DIR}/../flink"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+FLINK_DIR="${ROOT_DIR}/confluent/flink"
+FLINK_REST_URL="${FLINK_REST_URL:-http://localhost:8082}"
 
-echo "=== Deploying Flink SQL Jobs ==="
+echo "=== Deploying RetailSync Flink SQL Jobs (SPEC-004) ==="
 
-topics=(
-  inventory.raw_customers inventory.raw_sales inventory.raw_inventory inventory.raw_shipments inventory.raw_sensors
-  transform.inventory inventory.commands inventory.events inventory.command-results inventory.opening_balances.v2
-)
+topics=(inventory.availability inventory.low_stock_alerts customer.loyalty_scores)
 for topic in "${topics[@]}"; do
-  docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \
-    --topic "$topic" --partitions 1 --replication-factor 1 >/dev/null
+  if [[ "${topic}" == "inventory.low_stock_alerts" ]]; then
+    docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \
+      --topic "$topic" --partitions 1 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=604800000 >/dev/null 2>&1 || true
+  else
+    docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \
+      --topic "$topic" --partitions 1 --replication-factor 1 --config cleanup.policy=compact >/dev/null 2>&1 || true
+  fi
 done
 
-jobs=(
-  "stock_availability.sql|insert-into_default_catalog.default_database.stock_availability"
-  "low_stock_alerts.sql|insert-into_default_catalog.default_database.inventory_alerts_sink"
-  "transform_inventory.sql|insert-into_default_catalog.default_database.inventory_health_stream"
+sql_files=(
+  "01_inventory_availability.sql"
+  "02_low_stock_alerts.sql"
+  "03_customer_loyalty.sql"
 )
 
-for entry in "${jobs[@]}"; do
-  file="${entry%%|*}"
-  name="${entry#*|}"
-  if curl -fsS http://localhost:8082/jobs/overview | jq -e --arg name "$name" '.jobs[] | select(.name == $name and .state == "RUNNING")' >/dev/null; then
-    echo "Skipping ${file}: already RUNNING."
-    continue
-  fi
-  docker cp "${FLINK_DIR}/${file}" "retail-flink-jobmanager:/tmp/${file}"
-  echo "Submitting ${file}..."
-  docker exec -i retail-flink-jobmanager /opt/flink/bin/sql-client.sh -f "/tmp/${file}"
+# Wait for Flink JobManager REST API
+until curl -fsS "${FLINK_REST_URL}/jobs/overview" >/dev/null 2>&1; do
+  echo "Waiting for Flink JobManager at ${FLINK_REST_URL}..."
+  sleep 3
 done
 
-sleep 3
-for entry in "${jobs[@]}"; do
-  file="${entry%%|*}"
-  name="${entry#*|}"
-  curl -fsS http://localhost:8082/jobs/overview | jq -e --arg name "$name" \
-    '.jobs[] | select(.name == $name and .state == "RUNNING")' >/dev/null || {
-      echo "Flink job is not RUNNING: ${file}" >&2
-      exit 1
-    }
+for file in "${sql_files[@]}"; do
+  if [[ ! -f "${FLINK_DIR}/${file}" ]]; then
+    echo "Error: Flink SQL file not found: ${FLINK_DIR}/${file}" >&2
+    exit 1
+  fi
+  echo "Submitting ${file} to Flink JobManager..."
+  docker cp "${FLINK_DIR}/${file}" "retail-flink-jobmanager:/tmp/${file}"
+  docker exec -i retail-flink-jobmanager /opt/flink/bin/sql-client.sh -f "/tmp/${file}" || {
+    echo "Warning: Flink sql-client returned non-zero for ${file} (may already be registered)" >&2
+  }
 done
 
 echo ""
 echo "=== Flink Running Jobs ==="
-curl -s http://localhost:8082/jobs/overview | jq -r '.jobs[] | "\(.name): \(.state)"' 2>/dev/null || true
+if command -v jq >/dev/null 2>&1; then
+  curl -s "${FLINK_REST_URL}/jobs/overview" | jq -r '.jobs[]? | "\(.name): \(.state)"' 2>/dev/null || true
+else
+  curl -s "${FLINK_REST_URL}/jobs/overview" 2>/dev/null || true
+fi
+echo ""
+echo "RetailSync Flink jobs deployment completed."

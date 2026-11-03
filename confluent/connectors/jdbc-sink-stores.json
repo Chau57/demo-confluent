@@ -1,12 +1,12 @@
 {
-  "name": "retail-jdbc-sink-stores",
+  "name": "retailsync-jdbc-sink-stores",
   "config": {
     "connector.class": "io.confluent.connect.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
     "connection.url": "jdbc:postgresql://retail-confluent-target-db:5432/retail_confluent_target?stringtype=unspecified",
     "connection.user": "cdc_confluent_writer",
     "connection.password": "${env:CDC_CONFLUENT_WRITER_PASS}",
-    "topics": "inventory.stores",
+    "topics": "retailsync.cdc.stores",
     "table.name.format": "stores",
     "insert.mode": "upsert",
     "pk.mode": "record_key",
@@ -14,9 +14,15 @@
     "delete.enabled": "true",
     "auto.create": "false",
     "auto.evolve": "false",
+    "max.retries": "20",
+    "retry.backoff.ms": "3000",
     "key.converter": "io.confluent.connect.avro.AvroConverter",
     "value.converter": "io.confluent.connect.avro.AvroConverter",
     "key.converter.schema.registry.url": "http://schema-registry:8081",
-    "value.converter.schema.registry.url": "http://schema-registry:8081"
+    "value.converter.schema.registry.url": "http://schema-registry:8081",
+    "transforms": "unwrap",
+    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+    "transforms.unwrap.drop.tombstones": "false",
+    "transforms.unwrap.delete.handling.mode": "none"
   }
 }

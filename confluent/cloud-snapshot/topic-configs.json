@@ -1,0 +1,121 @@
+﻿[
+    {
+        "topic":  "__debezium-heartbeat.retailsync",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "inventory.availability",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "inventory.transactions",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.categories",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.customers",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.inventory_balances",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.inventory_movements",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.products",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.sales_order_items",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.sales_orders",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.sales_return_items",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.sales_returns",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.cdc.stores",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.connect-configs",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.connect-offsets",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.connect-status",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    },
+    {
+        "topic":  "retailsync.python-smoke",
+        "config":  {
+                       "name":  null,
+                       "value":  null
+                   }
+    }
+]

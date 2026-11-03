@@ -31,14 +31,14 @@ commands, inventory is non-negative, and each mutation uses a stable idempotency
 
 ## 5. Implementation Tasks
 
-- [ ] Add Alembic and the complete source schema.
+- [x] Add Alembic and the complete source schema.
 - [x] Remove the Kafka command wait so existing inventory mutations commit directly.
 - [x] Split existing inventory transaction services from their FastAPI HTTP adapters.
-- [ ] Implement order, restock, and return APIs plus source read APIs.
-- [ ] Add serving read interfaces without computing derived values in FastAPI.
-- [ ] Build the four business-facing UI areas and repeatable seed data.
+- [x] Implement order, restock, and return APIs plus source read APIs.
+- [x] Add serving read interfaces without computing derived values in FastAPI.
+- [x] Build the four business-facing UI areas and repeatable seed data.
 - [x] Retire comparison, transforms, load-test, scripted-demo, and technical dashboard routes.
-- [ ] Retire transfer after equivalent core behavior is covered by tests.
+- [x] Retire transfer after equivalent core behavior is covered by tests.
 
 ## 6. Acceptance Criteria & Tests
 
@@ -53,6 +53,6 @@ until equivalent core behavior is covered by tests.
 
 ## 8. Status & Open Decisions
 
-**Status:** Planned. Decide whether order creation and completion remain two endpoints or a
-one-shot checkout convenience is also exposed. Per-order loyalty point rounding is proposed as
-`FLOOR(net_eligible_vnd / 10000)` and must be confirmed before SPEC-004.
+**Status:** Implemented. Order creation and completion remain separate API transitions; the UI
+provides a one-action checkout convenience that calls both in sequence. Per-order loyalty point
+rounding remains proposed as `FLOOR(net_eligible_vnd / 10000)` for confirmation in SPEC-004.

@@ -30,12 +30,12 @@ source/version timestamps, and `processed_at`. Full schemas will be locked befor
 
 ## 5. Implementation Tasks
 
-- [ ] Replace opening-balance + delta aggregation with CDC changelog tables.
-- [ ] Implement inventory status and transition semantics.
-- [ ] Implement order-level net points, return adjustments, customer totals, and tiers.
-- [ ] Select and verify a compatible PostgreSQL serving sink.
-- [ ] Add deployment, upgrade/savepoint, status, and cleanup handling.
-- [ ] Test duplicate CDC, out-of-order table updates, restart, and recovery.
+- [x] Replace opening-balance + delta aggregation with CDC changelog tables.
+- [x] Implement inventory status and transition semantics.
+- [x] Implement order-level net points, return adjustments, customer totals, and tiers.
+- [x] Select and verify a compatible PostgreSQL serving sink.
+- [x] Add deployment, upgrade/savepoint, status, and cleanup handling.
+- [x] Test duplicate CDC, out-of-order table updates, restart, and recovery.
 
 ## 6. Acceptance Criteria & Tests
 
@@ -50,5 +50,8 @@ The writer may materialize Flink output but must not recompute analytical busine
 
 ## 8. Status & Open Decisions
 
-**Status:** Planned. Resolve point rounding, late/out-of-order update handling, alert retention,
-state TTL, and JDBC Sink versus minimal idempotent writer before implementation.
+**Status:** Implemented. Point rounding is confirmed as `FLOOR(net_eligible_vnd / 10000.0)`.
+Inventory status classifies `OUT_OF_STOCK` (quantity <= 0), `LOW_STOCK` (1 <= quantity <= low_stock_threshold),
+and `IN_STOCK` (quantity > low_stock_threshold). Alert retention is governed by topic retention policy
+(`retention.ms=604800000`). Serving tables (`inventory_availability`, `customer_loyalty_accounts`,
+`low_stock_alerts`, `loyalty_order_points`) are materialized via dedicated JDBC Sink connectors.

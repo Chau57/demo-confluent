@@ -1,0 +1,104 @@
+﻿[
+  {
+    "name": "__debezium-heartbeat.retailsync",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "inventory.availability",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 6
+  },
+  {
+    "name": "inventory.transactions",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 6
+  },
+  {
+    "name": "retailsync.cdc.categories",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.customers",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.inventory_balances",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.inventory_movements",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.products",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.sales_order_items",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.sales_orders",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.sales_return_items",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.sales_returns",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.stores",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.connect-configs",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.connect-offsets",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 6
+  },
+  {
+    "name": "retailsync.connect-status",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 3
+  },
+  {
+    "name": "retailsync.python-smoke",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  }
+]

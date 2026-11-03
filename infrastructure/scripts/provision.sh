@@ -31,7 +31,7 @@ for _ in $(seq 1 40); do
 done
 compose exec -T kafka kafka-topics --bootstrap-server kafka:29092 --list >/dev/null 2>&1 || { echo "Kafka did not become ready within 120 seconds." >&2; exit 1; }
 
-compact_topics=(retailsync.cdc.products retailsync.cdc.stores retailsync.cdc.customers retailsync.cdc.inventory_balances retailsync.cdc.inventory_movements retailsync.cdc.sales_orders retailsync.cdc.sales_order_items retailsync.cdc.sales_returns retailsync.cdc.sales_return_items inventory.availability customer.loyalty_scores)
+compact_topics=(retailsync.cdc.categories retailsync.cdc.products retailsync.cdc.stores retailsync.cdc.customers retailsync.cdc.inventory_balances retailsync.cdc.inventory_movements retailsync.cdc.sales_orders retailsync.cdc.sales_order_items retailsync.cdc.sales_returns retailsync.cdc.sales_return_items inventory.availability customer.loyalty_scores)
 for topic in "${compact_topics[@]}"; do
   compose exec -T kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "${topic}" --partitions 1 --replication-factor 1 --config cleanup.policy=compact >/dev/null
 done

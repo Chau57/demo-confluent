@@ -21,7 +21,21 @@ SELECT format('ALTER ROLE cdc_confluent_writer LOGIN PASSWORD %L', :'cdc_pass') 
 GRANT CONNECT ON DATABASE retail_confluent_target TO cdc_confluent_writer;
 GRANT USAGE   ON SCHEMA public                    TO cdc_confluent_writer;
 
--- Data tables: DML access for JDBC Sink Connector
-GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO cdc_confluent_writer;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLES TO cdc_confluent_writer;
+-- DML is limited to replica and serving tables. No TRUNCATE, DDL, or
+-- default privileges are granted.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.categories,
+  public.products,
+  public.stores,
+  public.customers,
+  public.inventory_balances,
+  public.inventory_movements,
+  public.sales_orders,
+  public.sales_order_items,
+  public.sales_returns,
+  public.sales_return_items,
+  public.inventory_availability,
+  public.customer_loyalty_accounts,
+  public.low_stock_alerts,
+  public.loyalty_order_points
+TO cdc_confluent_writer;

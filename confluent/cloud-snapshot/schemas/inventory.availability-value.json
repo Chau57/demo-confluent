@@ -1,0 +1,6 @@
+﻿{
+    "subject":  "inventory.availability-value",
+    "version":  1,
+    "id":  100003,
+    "schema":  "{\"type\":\"record\",\"name\":\"inventory_availability_value\",\"namespace\":\"org.apache.flink.avro.generated.record\",\"fields\":[{\"name\":\"sku\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"branch\",\"type\":[\"null\",\"string\"],\"default\":null},{\"name\":\"available_quantity\",\"type\":[\"null\",\"long\"],\"default\":null}]}"
+}

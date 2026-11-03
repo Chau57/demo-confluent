@@ -7,7 +7,7 @@
 --      < confluent/01_source_replication_user.sql
 --
 --  Debezium PostgreSQL Connector reads WAL via the `pgoutput` plugin
---  using publication `debezium_pub` and replication slot `debezium_slot`.
+--  using publication `retailsync_cdc_pub` and slot `retailsync_cdc_slot`.
 -- =============================================================
 
 \if :{?debezium_pass}
@@ -21,25 +21,37 @@ SELECT format('CREATE ROLE debezium_user LOGIN REPLICATION PASSWORD %L', :'debez
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'debezium_user') \gexec
 SELECT format('ALTER ROLE debezium_user LOGIN REPLICATION PASSWORD %L', :'debezium_pass') \gexec
 
--- Read access: initial snapshot reads the tables over JDBC.
+-- Read access is limited to the CDC allowlist. Derived/serving and operational
+-- tables are deliberately excluded.
 GRANT CONNECT ON DATABASE retail_source TO debezium_user;
 GRANT USAGE   ON SCHEMA public          TO debezium_user;
-GRANT SELECT  ON ALL TABLES IN SCHEMA public TO debezium_user;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO debezium_user;
+GRANT SELECT ON TABLE
+  public.categories,
+  public.products,
+  public.stores,
+  public.customers,
+  public.inventory_balances,
+  public.inventory_movements,
+  public.sales_orders,
+  public.sales_order_items,
+  public.sales_returns,
+  public.sales_return_items
+TO debezium_user;
 
 -- Publication: created here by the table owner so debezium_user needs no CREATE
 -- privilege (Debezium runs with publication.autocreate.mode=disabled). Idempotent.
-SELECT 'CREATE PUBLICATION debezium_pub FOR TABLE public.products, public.stores, public.inventory_balances, public.inventory_movements, public.raw_customers, public.raw_sales, public.raw_inventory, public.raw_shipments, public.raw_sensors'
- WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'debezium_pub') \gexec
+SELECT 'CREATE PUBLICATION retailsync_cdc_pub FOR TABLE public.categories, public.products, public.stores, public.customers, public.inventory_balances, public.inventory_movements, public.sales_orders, public.sales_order_items, public.sales_returns, public.sales_return_items'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_cdc_pub') \gexec
 
 -- Keep an existing publication current after upgrading an already-initialized lab.
-ALTER PUBLICATION debezium_pub SET TABLE
+ALTER PUBLICATION retailsync_cdc_pub SET TABLE
+  public.categories,
   public.products,
   public.stores,
+  public.customers,
   public.inventory_balances,
   public.inventory_movements,
-  public.raw_customers,
-  public.raw_sales,
-  public.raw_inventory,
-  public.raw_shipments,
-  public.raw_sensors;
+  public.sales_orders,
+  public.sales_order_items,
+  public.sales_returns,
+  public.sales_return_items;

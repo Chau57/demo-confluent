@@ -13,15 +13,23 @@ SHOW max_wal_senders;
 -- 3. Debezium replication role                        -- expect: rolreplication = t, rolcanlogin = t
 SELECT rolname, rolcanlogin, rolreplication FROM pg_roles WHERE rolname = 'debezium_user';
 
--- 4. Read privilege on the four replicated tables     -- expect: 4 rows, can_select = t
+-- 4. Read privilege on all replicated tables          -- expect: 10 rows, can_select = t
 SELECT t AS tbl, has_table_privilege('debezium_user', 'public.' || t, 'SELECT') AS can_select
-FROM unnest(ARRAY['products','stores','inventory_balances','inventory_movements']) AS t;
+FROM unnest(ARRAY[
+  'categories','products','stores','customers','inventory_balances',
+  'inventory_movements','sales_orders','sales_order_items','sales_returns',
+  'sales_return_items'
+]) AS t;
 
--- 5. Primary keys exist (needed for CDC upsert/delete) -- expect: 4 rows
+-- 5. Primary keys exist (needed for CDC upsert/delete) -- expect: 10 rows
 SELECT conrelid::regclass AS tbl, conname FROM pg_constraint
-WHERE contype = 'p' AND conrelid::regclass::text IN ('products','stores','inventory_balances','inventory_movements');
+WHERE contype = 'p' AND conrelid::regclass::text IN (
+  'categories','products','stores','customers','inventory_balances',
+  'inventory_movements','sales_orders','sales_order_items','sales_returns',
+  'sales_return_items'
+);
 
 -- 6. Replication slots check
---    expect: debezium_slot with plugin = pgoutput once connector starts.
+--    expect: retailsync_cdc_slot with plugin = pgoutput once connector starts.
 SELECT slot_name, plugin, slot_type, active, restart_lsn
 FROM pg_replication_slots;

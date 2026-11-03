@@ -4,6 +4,11 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPONENT="${1:-all}"
+COMPOSE_FILE="${ROOT_DIR}/infrastructure/docker-compose.yml"
+
+compose() {
+  docker compose -f "${COMPOSE_FILE}" "$@"
+}
 
 if [[ -f "${ROOT_DIR}/.env" ]]; then
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -23,26 +28,18 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || { echo "Missing required command: $1" >&2; exit 1; }
 }
 
-require_target_or_legacy_opt_in() {
-  if [[ "${RETAILSYNC_ALLOW_LEGACY_DEPLOY:-false}" != "true" ]]; then
-    echo "RetailSync target deployment artifacts are not implemented yet." >&2
-    echo "SPEC-003 must replace the legacy connector configs and SPEC-004 must replace the legacy Flink jobs." >&2
-    echo "To maintain the old inventory lab explicitly, set RETAILSYNC_ALLOW_LEGACY_DEPLOY=true." >&2
-    exit 3
-  fi
-}
-
 deploy_connectors() {
-  require_target_or_legacy_opt_in
+  require_command docker
   require_command curl
   require_command jq
   : "${DEBEZIUM_PASS:?Set DEBEZIUM_PASS in .env before deploying connectors}"
   : "${CDC_CONFLUENT_WRITER_PASS:?Set CDC_CONFLUENT_WRITER_PASS in .env before deploying connectors}"
+  compose exec -T postgres-source psql -U retail_user -d retail_source -v ON_ERROR_STOP=1 -v "debezium_pass=${DEBEZIUM_PASS}" < "${ROOT_DIR}/confluent/01_source_replication_user.sql"
+  compose exec -T postgres-confluent-target psql -U retail_user -d retail_confluent_target -v ON_ERROR_STOP=1 -v "cdc_pass=${CDC_CONFLUENT_WRITER_PASS}" < "${ROOT_DIR}/confluent/02_target_write_user.sql"
   bash "${ROOT_DIR}/confluent/scripts/register_connectors.sh"
 }
 
 deploy_flink() {
-  require_target_or_legacy_opt_in
   require_command docker
   require_command curl
   require_command jq

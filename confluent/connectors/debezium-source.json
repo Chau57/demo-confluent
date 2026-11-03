@@ -1,5 +1,5 @@
 {
-  "name": "retail-debezium-source",
+  "name": "retailsync-debezium-source",
   "config": {
     "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
     "tasks.max": "1",
@@ -8,23 +8,22 @@
     "database.user": "debezium_user",
     "database.password": "${env:DEBEZIUM_PASS}",
     "database.dbname": "retail_source",
-    "topic.prefix": "inventory",
+    "topic.prefix": "retailsync",
     "plugin.name": "pgoutput",
-    "slot.name": "debezium_slot",
-    "publication.name": "debezium_pub",
+    "slot.name": "retailsync_cdc_slot",
+    "publication.name": "retailsync_cdc_pub",
     "publication.autocreate.mode": "disabled",
-    "table.include.list": "public.products,public.stores,public.inventory_balances,public.inventory_movements,public.raw_customers,public.raw_sales,public.raw_inventory,public.raw_shipments,public.raw_sensors",
+    "table.include.list": "public.categories,public.products,public.stores,public.customers,public.inventory_balances,public.inventory_movements,public.sales_orders,public.sales_order_items,public.sales_returns,public.sales_return_items",
     "snapshot.mode": "initial",
     "key.converter": "io.confluent.connect.avro.AvroConverter",
     "value.converter": "io.confluent.connect.avro.AvroConverter",
     "key.converter.schema.registry.url": "http://schema-registry:8081",
     "value.converter.schema.registry.url": "http://schema-registry:8081",
-    "transforms": "unwrap,reroute",
-    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
-    "transforms.unwrap.drop.tombstones": "false",
-    "transforms.unwrap.delete.handling.mode": "none",
+    "heartbeat.interval.ms": "10000",
+    "tombstones.on.delete": "true",
+    "transforms": "reroute",
     "transforms.reroute.type": "io.debezium.transforms.ByLogicalTableRouter",
     "transforms.reroute.topic.regex": ".*\\.public\\.(.*)",
-    "transforms.reroute.topic.replacement": "inventory.$1"
+    "transforms.reroute.topic.replacement": "retailsync.cdc.$1"
   }
 }

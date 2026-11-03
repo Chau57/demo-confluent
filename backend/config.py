@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     source_db_url: str
+    serving_db_url: str | None = None
 
     db_pool_size: int = 5
     db_max_overflow: int = 10

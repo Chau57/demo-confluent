@@ -4,3 +4,5 @@ asyncpg==0.29.0
 SQLAlchemy[asyncio]==2.0.31
 pydantic-settings==2.3.4
 aiofiles==23.2.1
+alembic==1.13.2
+psycopg2-binary==2.9.9

@@ -1,0 +1,18 @@
+﻿{
+  "is_current": true,
+  "id": "lkc-k8wzmyv",
+  "name": "retailsync",
+  "type": "BASIC",
+  "ingress_limit": 250,
+  "egress_limit": 750,
+  "storage": "5000 GB",
+  "cloud": "aws",
+  "region": "us-east-1",
+  "availability": "single-zone",
+  "status": "UP",
+  "deletion_protection": false,
+  "endpoint": "SASL_SSL://pkc-oxqxx9.us-east-1.aws.confluent.cloud:9092",
+  "rest_endpoint": "https://pkc-oxqxx9.us-east-1.aws.confluent.cloud:443",
+  "max_ecku": 50,
+  "topic_count": 17
+}

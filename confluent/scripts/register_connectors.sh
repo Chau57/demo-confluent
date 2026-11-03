@@ -1,77 +1,78 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 CONNECT_URL="${CONNECT_URL:-http://localhost:8083}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONNECTORS_DIR="${SCRIPT_DIR}/../connectors"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+CONNECTORS_DIR="${ROOT_DIR}/confluent/connectors"
 
-# Load .env if available
-ENV_FILE="${SCRIPT_DIR}/../../.env"
-if [ -f "$ENV_FILE" ]; then
-  # export non-comment lines
-  export $(grep -v '^#' "$ENV_FILE" | xargs -0 2>/dev/null || grep -v '^#' "$ENV_FILE" | xargs)
+if [[ -f "${ROOT_DIR}/.env" ]]; then
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line}" || "${line}" == \#* || "${line}" != *=* ]] && continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    case "${key}" in
+      DEBEZIUM_PASS|CDC_CONFLUENT_WRITER_PASS) export "${key}=${value}" ;;
+    esac
+  done < "${ROOT_DIR}/.env"
 fi
 
-DEBEZIUM_PASS="${DEBEZIUM_PASS:-retail_pass}"
-CDC_CONFLUENT_WRITER_PASS="${CDC_CONFLUENT_WRITER_PASS:-retail_pass}"
+: "${DEBEZIUM_PASS:?Set DEBEZIUM_PASS in .env}"
+: "${CDC_CONFLUENT_WRITER_PASS:?Set CDC_CONFLUENT_WRITER_PASS in .env}"
+command -v curl >/dev/null 2>&1 || { echo "Missing required command: curl" >&2; exit 1; }
+command -v jq >/dev/null 2>&1 || { echo "Missing required command: jq" >&2; exit 1; }
 
-echo "Checking Kafka Connect at ${CONNECT_URL}..."
-until curl -s "${CONNECT_URL}/connectors" > /dev/null; do
-  echo "Waiting for Kafka Connect to be ready..."
+until curl -fsS "${CONNECT_URL}/connectors" >/dev/null; do
+  echo "Waiting for Kafka Connect at ${CONNECT_URL}..."
   sleep 3
 done
-echo "Kafka Connect is ready."
 
 register_connector() {
-  local config_file="$1"
-  local connector_name
-  connector_name=$(grep -o '"name": *"[^"]*"' "$config_file" | head -1 | cut -d'"' -f4)
-
-  echo "Registering connector: ${connector_name}..."
-
-  # Substitute environment variables in JSON config
-  local payload
-  payload=$(cat "$config_file" | sed \
-    -e "s/\${DEBEZIUM_PASS}/${DEBEZIUM_PASS}/g" \
-    -e "s/\${env:DEBEZIUM_PASS}/${DEBEZIUM_PASS}/g" \
-    -e "s/\${CDC_CONFLUENT_WRITER_PASS}/${CDC_CONFLUENT_WRITER_PASS}/g" \
-    -e "s/\${env:CDC_CONFLUENT_WRITER_PASS}/${CDC_CONFLUENT_WRITER_PASS}/g")
-
-  # Create or update connector
-  curl -s -X PUT \
-    -H "Content-Type: application/json" \
-    -d "$(echo "$payload" | jq '.config')" \
-    "${CONNECT_URL}/connectors/${connector_name}/config" > /dev/null
-
-  echo "Connector ${connector_name} configured."
+  local file="$1" name payload
+  name="$(jq -r '.name' "${file}")"
+  payload="$(jq --arg debezium "${DEBEZIUM_PASS}" --arg sink "${CDC_CONFLUENT_WRITER_PASS}" '
+    .config
+    | with_entries(
+        if .value == "${env:DEBEZIUM_PASS}" then .value = $debezium
+        elif .value == "${env:CDC_CONFLUENT_WRITER_PASS}" then .value = $sink
+        else . end
+      )
+  ' "${file}")"
+  curl -fsS -X PUT -H "Content-Type: application/json" --data "${payload}"     "${CONNECT_URL}/connectors/${name}/config" >/dev/null
+  echo "Configured ${name}"
 }
 
-# 1. Register Debezium Source Connector
-register_connector "${CONNECTORS_DIR}/debezium-source.json"
-
-# 2. Register JDBC Sink Connectors
-register_connector "${CONNECTORS_DIR}/jdbc-sink-products.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-stores.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-balances.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-movements.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-route-customers.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-route-sales.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-transform-inventory.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-route-shipments.json"
-register_connector "${CONNECTORS_DIR}/jdbc-sink-route-sensors.json"
-
-for legacy in retail-transform-sink-customers retail-transform-sink-sales retail-transform-sink-shipments retail-transform-sink-sensors; do
-  curl -s -o /dev/null -X DELETE "${CONNECT_URL}/connectors/${legacy}" || true
+files=(
+  debezium-source.json
+  jdbc-sink-categories.json
+  jdbc-sink-stores.json
+  jdbc-sink-customers.json
+  jdbc-sink-products.json
+  jdbc-sink-sales-orders.json
+  jdbc-sink-sales-order-items.json
+  jdbc-sink-sales-returns.json
+  jdbc-sink-sales-return-items.json
+  jdbc-sink-balances.json
+  jdbc-sink-movements.json
+  serving-sink-inventory-availability.json
+  serving-sink-customer-loyalty.json
+  serving-sink-low-stock-alerts.json
+)
+for file in "${files[@]}"; do
+  register_connector "${CONNECTORS_DIR}/${file}"
 done
 
-echo ""
-echo "=== Checking Connector Statuses ==="
-for c in retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores retail-jdbc-sink-balances retail-jdbc-sink-movements \
-  retail-route-sink-customers retail-route-sink-sales retail-transform-sink-inventory \
-  retail-route-sink-shipments retail-route-sink-sensors; do
-  echo -n "Connector $c: "
-  curl -s "${CONNECT_URL}/connectors/${c}/status" | jq -r '.connector.state // "NOT FOUND"'
+obsolete=(
+  retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores
+  retail-jdbc-sink-balances retail-jdbc-sink-movements
+  retail-route-sink-customers retail-route-sink-sales
+  retail-route-sink-shipments retail-route-sink-sensors retail-transform-sink-inventory
+  retail-transform-sink-customers retail-transform-sink-sales
+  retail-transform-sink-shipments retail-transform-sink-sensors
+)
+for name in "${obsolete[@]}"; do
+  curl -fsS -X DELETE "${CONNECT_URL}/connectors/${name}" >/dev/null 2>&1 || true
 done
 
-echo ""
-echo "All connectors processed."
+echo "RetailSync CDC connectors deployed."

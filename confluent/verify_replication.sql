@@ -1,37 +1,33 @@
--- =============================================================
---  Run the SAME script on the SOURCE and on the CONFLUENT TARGET, then compare output.
---    docker exec -i retail-source-db           psql -U retail_user -d retail_source           < confluent/verify_replication.sql
---    docker exec -i retail-confluent-target-db psql -U retail_user -d retail_confluent_target < confluent/verify_replication.sql
---
---  Row-set checksums ignore target-only columns (replicated_at), so source and
---  target values must be identical when replication is caught up.
--- =============================================================
-
--- 1. Row counts            -- after initial snapshot expect: 200 / 3 / 600 / movements
-SELECT 'products' AS tbl, COUNT(*) AS cnt FROM products
-UNION ALL SELECT 'stores',              COUNT(*) FROM stores
-UNION ALL SELECT 'inventory_balances',  COUNT(*) FROM inventory_balances
-UNION ALL SELECT 'inventory_movements', COUNT(*) FROM inventory_movements;
-
--- 2. Content checksums     -- source and target hashes must match
-SELECT 'products' AS tbl,
-       md5(string_agg(concat_ws('|', product_id, sku, name, category, unit_price), ';' ORDER BY product_id)) AS checksum
-FROM products
+-- Compare this output between retail_source and retail_confluent_target.
+-- Target-only replicated_at is excluded from the inventory_balances checksum.
+SELECT 'categories' AS table_name, count(*) AS row_count,
+       coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY category_id)), '') AS checksum
+FROM categories t
 UNION ALL
-SELECT 'stores',
-       md5(string_agg(concat_ws('|', store_id, store_name, location), ';' ORDER BY store_id))
-FROM stores
+SELECT 'products', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY product_id)), '')
+FROM products t
 UNION ALL
-SELECT 'inventory_balances',
-       md5(string_agg(concat_ws('|', store_id, product_id, quantity, version, updated_at), ';' ORDER BY store_id, product_id))
-FROM inventory_balances
+SELECT 'stores', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY store_id)), '')
+FROM stores t
 UNION ALL
-SELECT 'inventory_movements',
-       md5(string_agg(concat_ws('|', movement_id, operation_id, store_id, product_id, movement_type, quantity_delta, occurred_at), ';' ORDER BY movement_id))
-FROM inventory_movements;
-
--- 3. Most recently changed balances (compare quantity + version between the two DBs)
-SELECT store_id, product_id, quantity, version, updated_at
-FROM inventory_balances
-ORDER BY updated_at DESC, store_id, product_id
-LIMIT 5;
+SELECT 'customers', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY customer_id)), '')
+FROM customers t
+UNION ALL
+SELECT 'inventory_balances', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY store_id, product_id)), '')
+FROM inventory_balances t
+UNION ALL
+SELECT 'inventory_movements', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY movement_id)), '')
+FROM inventory_movements t
+UNION ALL
+SELECT 'sales_orders', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY order_id)), '')
+FROM sales_orders t
+UNION ALL
+SELECT 'sales_order_items', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY order_item_id)), '')
+FROM sales_order_items t
+UNION ALL
+SELECT 'sales_returns', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY return_id)), '')
+FROM sales_returns t
+UNION ALL
+SELECT 'sales_return_items', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY return_item_id)), '')
+FROM sales_return_items t
+ORDER BY table_name;

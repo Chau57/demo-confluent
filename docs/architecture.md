@@ -1,5 +1,9 @@
 # RetailSync architecture
 
+The source-of-truth CDC topic and replica contracts are documented in
+[`docs/cdc-contracts.md`](cdc-contracts.md). CDC topics use the
+`retailsync.cdc.<table>` namespace and do not pass through Flink.
+
 ## Context and runtime
 
 RetailSync is a modular retail application backed by PostgreSQL and an asynchronous data

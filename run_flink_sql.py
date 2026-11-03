@@ -37,13 +37,13 @@ DISTRIBUTED BY HASH (sku, branch)
 
 SINK_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS `inventory.availability` (
-    inventory_key STRING NOT NULL,
+    `key` STRING NOT NULL,
     sku STRING,
     branch STRING,
     available_quantity BIGINT,
-    PRIMARY KEY (inventory_key) NOT ENFORCED
+    PRIMARY KEY (`key`) NOT ENFORCED
 )
-DISTRIBUTED BY HASH (inventory_key)
+DISTRIBUTED BY HASH (`key`)
 WITH (
     'changelog.mode' = 'upsert',
     'key.format' = 'raw',
@@ -54,7 +54,7 @@ WITH (
 PIPELINE_SQL = """
 INSERT INTO `inventory.availability`
 SELECT
-    CONCAT(sku, '|', branch) AS inventory_key,
+    CONCAT(sku, '|', branch) AS `key`,
     sku,
     branch,
     SUM(

@@ -1,38 +1,36 @@
-"""
-backend/routers/products.py
-───────────────────────────
-GET /api/products  — product catalog from source DB.
-"""
-
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_source_db
-from models import Product
+from models import Category, Product
 from schemas import ProductResponse
 
 router = APIRouter(prefix="/products", tags=["Products"])
 
 
-@router.get(
-    "",
-    response_model=list[ProductResponse],
-    summary="List products",
-    description="Return products from the source database, with optional category and name filters.",
-)
+@router.get("", response_model=list[ProductResponse])
 async def list_products(
-    category: str | None = Query(None, description="Filter by category (exact match)"),
-    q: str | None = Query(None, description="Case-insensitive substring search on product name"),
+    category: str | None = Query(None),
+    q: str | None = Query(None),
     limit: int = Query(500, ge=1, le=5000),
     db: AsyncSession = Depends(get_source_db),
 ) -> list[ProductResponse]:
-    stmt = select(Product)
+    stmt = (
+        select(Product, Category)
+        .join(Category, Category.category_id == Product.category_id)
+        .where(Product.active.is_(True))
+    )
     if category:
-        stmt = stmt.where(Product.category == category.upper())
+        stmt = stmt.where(Category.name == category)
     if q:
-        stmt = stmt.where(Product.name.ilike(f"%{q}%"))
-    stmt = stmt.order_by(Product.sku).limit(limit)
-
-    result = await db.execute(stmt)
-    return result.scalars().all()
+        stmt = stmt.where(Product.name.ilike(f"%{q}%") | Product.sku.ilike(f"%{q}%"))
+    rows = (await db.execute(stmt.order_by(Product.sku).limit(limit))).all()
+    return [
+        ProductResponse(
+            product_id=product.product_id, sku=product.sku, category_id=category_row.category_id,
+            category=category_row.name, name=product.name, unit_price_vnd=product.unit_price,
+            low_stock_threshold=product.low_stock_threshold, active=product.active,
+        )
+        for product, category_row in rows
+    ]

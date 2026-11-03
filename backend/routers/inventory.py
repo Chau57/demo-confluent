@@ -32,7 +32,7 @@ async def list_inventory(
     stmt = (
         select(
             InventoryBalance.store_id,
-            Store.store_name,
+            Store.name.label("store_name"),
             InventoryBalance.product_id,
             Product.sku,
             Product.name,
@@ -47,7 +47,7 @@ async def list_inventory(
         stmt = stmt.where(InventoryBalance.store_id == store_id)
     if product_id:
         stmt = stmt.where(InventoryBalance.product_id == product_id)
-    stmt = stmt.order_by(Store.store_name, Product.sku).limit(limit)
+    stmt = stmt.order_by(Store.name, Product.sku).limit(limit)
 
     result = await db.execute(stmt)
     rows = result.mappings().all()

@@ -42,13 +42,15 @@ def build_client_config(environment: Mapping[str, str]) -> dict[str, Any]:
     return config
 
 
-def ensure_topic(admin: Any, topic: str, timeout: float) -> None:
+def ensure_topic(
+    admin: Any, topic: str, timeout: float, replication_factor: int = 1
+) -> None:
     from confluent_kafka.admin import NewTopic
 
     if topic in admin.list_topics(timeout=timeout).topics:
         return
     future = admin.create_topics(
-        [NewTopic(topic, num_partitions=1, replication_factor=1)]
+        [NewTopic(topic, num_partitions=1, replication_factor=replication_factor)]
     )[topic]
     try:
         future.result(timeout=timeout)
@@ -63,7 +65,9 @@ def run_smoke(topic: str, timeout: float) -> dict[str, Any]:
 
     base_config = build_client_config(os.environ)
     admin = AdminClient(base_config)
-    ensure_topic(admin, topic, timeout)
+    ensure_topic(
+        admin, topic, timeout, int(os.environ.get("KAFKA_REPLICATION_FACTOR", "1"))
+    )
 
     event_id = str(uuid.uuid4())
     event = {

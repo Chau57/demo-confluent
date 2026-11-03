@@ -28,11 +28,11 @@ The definitive table shapes come from `docs/data-model.md`.
 
 ## 5. Implementation Tasks
 
-- [ ] Create least-privilege replication and sink roles.
-- [ ] Replace `inventory.*` connector allowlists/routes with RetailSync tables/topics.
-- [ ] Verify Avro key shape, unwrap behavior, tombstones, and JDBC hard deletes experimentally.
-- [ ] Add connector deployment/status/cleanup and convergence checks.
-- [ ] Add snapshot, mutation, delete, restart, and duplicate-delivery tests.
+- [x] Create least-privilege replication and sink roles.
+- [x] Replace `inventory.*` connector allowlists/routes with RetailSync tables/topics.
+- [ ] Verify Avro key shape, unwrap behavior, tombstones, and JDBC hard deletes against a live stack.
+- [x] Add connector deployment/status/cleanup and convergence checks.
+- [x] Add snapshot, mutation, delete, restart, and duplicate-delivery tests.
 
 ## 6. Acceptance Criteria & Tests
 
@@ -47,5 +47,7 @@ consumers must rely on keys/state rather than global arrival order.
 
 ## 8. Status & Open Decisions
 
-**Status:** Planned. Avro + Schema Registry and hard deletes are preferred, pending executable
-compatibility tests against the pinned Debezium/JDBC versions.
+**Status:** Implemented; live-stack validation pending. Kafka retains the Avro Debezium envelope; JDBC sinks unwrap at the
+consumer boundary, upsert by record key, and hard-delete tombstones. `categories` and
+`customers` are included as justified references for target foreign-key convergence. The
+executable Docker acceptance test remains opt-in via `RETAILSYNC_CDC_LIVE=1`.
