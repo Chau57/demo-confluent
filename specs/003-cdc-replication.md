@@ -8,7 +8,7 @@ idempotently replicate them to a separate PostgreSQL database without involving 
 ## 2. Functional Requirements
 
 - Initial snapshots and subsequent INSERT/UPDATE/DELETE changes are captured.
-- Products, stores, inventory, movements, orders, order items, returns, and return items are
+- Products, stores, inventory, restocks, orders, order items, returns, and return items are
   included; additional reference topics require justification.
 - Connector restart/recovery preserves convergence and composite inventory keys.
 - Derived serving tables are excluded from the Debezium publication.

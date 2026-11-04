@@ -1,9 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DO $$ BEGIN
-    CREATE TYPE movement_type_enum AS ENUM ('SALE', 'RESTOCK', 'RETURN');
-EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN
     CREATE TYPE order_status_enum AS ENUM ('PENDING', 'COMPLETED', 'CANCELLED');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
@@ -114,14 +111,13 @@ CREATE TABLE IF NOT EXISTS sales_return_items (
     UNIQUE (return_id, order_item_id)
 );
 
-CREATE TABLE IF NOT EXISTS inventory_movements (
-    movement_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+CREATE TABLE IF NOT EXISTS restocks (
+    restock_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     operation_id UUID NOT NULL,
     idempotency_key VARCHAR(200) NOT NULL,
     store_id UUID NOT NULL REFERENCES stores(store_id),
     product_id UUID NOT NULL REFERENCES products(product_id),
-    movement_type movement_type_enum NOT NULL,
-    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
     order_id UUID REFERENCES sales_orders(order_id),
     return_id UUID REFERENCES sales_returns(return_id),
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -142,7 +138,7 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id);
 CREATE INDEX IF NOT EXISTS idx_balances_updated ON inventory_balances(updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_movements_store_product ON inventory_movements(store_id, product_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_restocks_store_product ON restocks(store_id, product_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_order_customer_created ON sales_orders(customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_return_order ON sales_returns(order_id, created_at DESC);
 

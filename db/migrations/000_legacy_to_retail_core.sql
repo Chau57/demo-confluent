@@ -39,15 +39,4 @@ DO $$ BEGIN
     CREATE UNIQUE INDEX IF NOT EXISTS uq_stores_code ON stores(code);
   END IF;
 
-  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'movement_type_enum') THEN
-    IF EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid WHERE t.typname='movement_type_enum' AND e.enumlabel='sale') THEN
-      ALTER TYPE movement_type_enum RENAME VALUE 'sale' TO 'SALE';
-    END IF;
-    IF EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid WHERE t.typname='movement_type_enum' AND e.enumlabel='restock') THEN
-      ALTER TYPE movement_type_enum RENAME VALUE 'restock' TO 'RESTOCK';
-    END IF;
-    IF EXISTS (SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid WHERE t.typname='movement_type_enum' AND e.enumlabel='return') THEN
-      ALTER TYPE movement_type_enum RENAME VALUE 'return' TO 'RETURN';
-    END IF;
-  END IF;
 END $$;

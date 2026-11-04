@@ -8,9 +8,9 @@ TypeScript + Tailwind UI. It must work when Kafka and Flink are unavailable.
 ## 2. Functional Requirements
 
 - Categories, products, stores, customers, loyalty tier references, inventory balances and
-  movements, orders/items, and returns/items are persisted with required constraints.
-- Checkout locks balances in deterministic product order, rejects insufficient stock, records
-  SALE movements, updates balances, and completes the order in one transaction.
+  restocks, orders/items, and returns/items are persisted with required constraints.
+- Checkout locks balances in deterministic product order, rejects insufficient stock,
+  updates balances, and completes the order in one transaction.
 - Restock and partial return operations are atomic and idempotent. Returns cannot exceed the
   eligible purchased quantity and only restock inventory when marked restockable.
 - The UI exposes Products, Sales/Checkout, Inventory/Restock/Return, and Customer Loyalty.

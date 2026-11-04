@@ -72,7 +72,7 @@ the committed source WAL, and JDBC Sink materializes the replicated target indep
 
 | Responsibility | Component | Main topics |
 |---|---|---|
-| Transaction owner | FastAPI + PostgreSQL | Source tables and atomic inventory movements |
+| Transaction owner | FastAPI + PostgreSQL | Source tables and atomic inventory updates |
 | Source/master-data connector | Debezium Kafka Connect | Governed `retailsync.cdc.<table>` Avro envelopes |
 | Target materialization | JDBC Sink connector | Consumes Debezium CDC topics |
 | Real-time analytics | Flink SQL | Consumes `inventory.events` |

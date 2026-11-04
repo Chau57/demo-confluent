@@ -18,12 +18,12 @@ connectors=(
   retailsync-jdbc-sink-sales-returns
   retailsync-jdbc-sink-sales-return-items
   retailsync-jdbc-sink-inventory-balances
-  retailsync-jdbc-sink-inventory-movements
+  retailsync-jdbc-sink-restocks
 )
 topics=(
   retailsync.cdc.categories retailsync.cdc.products retailsync.cdc.stores
   retailsync.cdc.customers retailsync.cdc.inventory_balances
-  retailsync.cdc.inventory_movements retailsync.cdc.sales_orders
+  retailsync.cdc.restocks retailsync.cdc.sales_orders
   retailsync.cdc.sales_order_items retailsync.cdc.sales_returns
   retailsync.cdc.sales_return_items
 )

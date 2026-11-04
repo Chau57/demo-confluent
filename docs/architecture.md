@@ -42,7 +42,7 @@ flowchart LR
 
 | Data | Authoritative writer | Consistency | CDC input |
 |---|---|---|---|
-| Catalog, customers, orders, returns, inventory, movements | FastAPI transaction | Strong/ACID | Yes, explicit allowlist |
+| Catalog, customers, orders, returns, inventory, restocks | FastAPI transaction | Strong/ACID | Yes, explicit allowlist |
 | Replica tables | JDBC Sink | Eventual | No |
 | Inventory availability and alerts | Flink, via serving sink | Eventual | No |
 | Loyalty totals, tiers, and point history | Flink, via serving sink | Eventual | No |
@@ -84,7 +84,8 @@ sinks. No implementation assumes CDC is append-only or globally ordered across t
 | Kafka command bus in the HTTP write path | Retire in SPEC-002 |
 | App-published `inventory.events` and opening-balance aggregation | Replace with CDC changelog input |
 | Transfer operation | Retire; out of scope |
-| ksqlDB and comparison/transform dashboards | Retire after dependencies are removed |
+| ksqlDB movement-based streams and comparison/transform dashboards | Retired |
+| ksqlDB sales analytics (`confluent/ksql/01_retail_streams.sql`) | Optional local profile; reads `retailsync.cdc.*` and writes `ksql.*` topics only |
 | Vanilla static business UI | Replace with React + TypeScript + Tailwind |
 | Raw SQL initialization | Migrate to Alembic before domain expansion |
 

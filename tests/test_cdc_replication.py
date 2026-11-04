@@ -18,7 +18,7 @@ TABLES = {
     "stores": "store_id",
     "customers": "customer_id",
     "inventory_balances": "store_id,product_id",
-    "inventory_movements": "movement_id",
+    "restocks": "restock_id",
     "sales_orders": "order_id",
     "sales_order_items": "order_item_id",
     "sales_returns": "return_id",

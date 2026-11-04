@@ -52,8 +52,9 @@ Compatibility constraints:
 - Flink must read CDC/upsert state, not sum repeated inventory snapshots or app-side deltas.
 - Control Center and `cp-server` carry Confluent licensing implications. They are local demo
   conveniences; lifecycle output must not imply that stopping containers ends cloud billing.
-- ksqlDB is not part of the target architecture and will be removed from the default profile
-  only after replacement dependencies are verified.
+- ksqlDB is not part of the default architecture. An optional local profile runs sales
+  analytics over `retailsync.cdc.*` (completed orders per category and store). It only reads CDC
+  topics and writes `ksql.*` topics. Low-stock alerts stay in Flink.
 
 The canonical architecture and ownership boundaries are in `docs/architecture.md`.
 

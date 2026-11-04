@@ -19,12 +19,6 @@ class Base(DeclarativeBase):
     pass
 
 
-class MovementTypeEnum(str, enum.Enum):
-    sale = "SALE"
-    restock = "RESTOCK"
-    return_ = "RETURN"
-
-
 class OrderStatusEnum(str, enum.Enum):
     pending = "PENDING"
     completed = "COMPLETED"
@@ -151,19 +145,18 @@ class SalesReturnItem(Base):
     restockable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
-class InventoryMovement(Base):
-    __tablename__ = "inventory_movements"
-    __table_args__ = (UniqueConstraint("idempotency_key", "store_id", "product_id", name="uq_movement_request_product"),)
-    movement_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+class Restock(Base):
+    __tablename__ = "restocks"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", "store_id", "product_id", name="restocks_idempotency_key_store_id_product_id_key"),
+        CheckConstraint("quantity > 0", name="restocks_quantity_check"),
+    )
+    restock_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     operation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
     store_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stores.store_id"), nullable=False)
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.product_id"), nullable=False)
-    movement_type: Mapped[MovementTypeEnum] = mapped_column(
-        Enum(MovementTypeEnum, name="movement_type_enum", values_callable=lambda e: [x.value for x in e]),
-        nullable=False,
-    )
-    quantity_delta: Mapped[int] = mapped_column(Integer, nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales_orders.order_id"))
     return_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales_returns.return_id"))
     occurred_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)

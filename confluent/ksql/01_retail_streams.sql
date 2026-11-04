@@ -1,218 +1,274 @@
 -- ============================================================================
--- RETAILSYNC STREAM PROCESSING TOPOLOGY (ksqlDB)
--- 100% Real Products, Real Stores & Real Inventory Movements from Storefront
+-- RETAILSYNC SALES ANALYTICS (ksqlDB)
+-- Reads the Debezium CDC topics retailsync.cdc.* and builds running sales
+-- totals per product category and per store, counting COMPLETED orders only.
+--
+-- Design notes:
+--   * Base streams declare only the columns that are needed. Debezium keys are
+--     ignored (KEY_FORMAT = NONE) because tables are rebuilt from AFTER->pk.
+--   * Order items are created while the order is still PENDING and the order
+--     is completed later, so a stream-table join would miss the completion.
+--     Everything downstream of the base streams is therefore a TABLE and uses
+--     table-table foreign-key joins, which re-evaluate when the order status
+--     changes. The aggregates stay correct because ksqlDB retracts old rows.
+--   * Tables cannot be windowed in ksqlDB, so the aggregates are running
+--     totals, not 5-minute windows.
+--   * Low-stock alerts are produced by the Flink statement
+--     retailsync-low-stock-alerts and are not duplicated here.
+--   * Result topics are prefixed with ksql. and never write to retailsync.cdc.*
 -- ============================================================================
 
 SET 'auto.offset.reset' = 'earliest';
 
--- 1. Stream: Products (CDC from PostgreSQL 'products' table)
-CREATE STREAM IF NOT EXISTS products_stream (
-    product_id VARCHAR,
-    sku VARCHAR,
-    name VARCHAR,
-    category VARCHAR,
-    created_at VARCHAR
+-- 1. Base streams over the CDC topics --------------------------------------
+
+CREATE STREAM IF NOT EXISTS orders_cdc (
+    `after` STRUCT<
+        `order_id` VARCHAR,
+        `store_id` VARCHAR,
+        `status` VARCHAR,
+        `total_vnd` DECIMAL(14, 0)
+    >,
+    `op` VARCHAR
 ) WITH (
-    KAFKA_TOPIC = 'inventory.products',
-    KEY_FORMAT = 'AVRO',
+    KAFKA_TOPIC = 'retailsync.cdc.sales_orders',
+    KEY_FORMAT = 'NONE',
     VALUE_FORMAT = 'AVRO'
 );
 
--- 2. Lookup Table: Products Table (Primary key = product_id)
-CREATE TABLE IF NOT EXISTS products_table
-WITH (
-    KAFKA_TOPIC = 'ksql.products_lookup',
+CREATE STREAM IF NOT EXISTS order_items_cdc (
+    `after` STRUCT<
+        `order_item_id` VARCHAR,
+        `order_id` VARCHAR,
+        `product_id` VARCHAR,
+        `quantity` INTEGER,
+        `line_total_vnd` DECIMAL(14, 0)
+    >,
+    `op` VARCHAR
+) WITH (
+    KAFKA_TOPIC = 'retailsync.cdc.sales_order_items',
+    KEY_FORMAT = 'NONE',
+    VALUE_FORMAT = 'AVRO'
+);
+
+CREATE STREAM IF NOT EXISTS products_cdc (
+    `after` STRUCT<
+        `product_id` VARCHAR,
+        `category_id` VARCHAR,
+        `sku` VARCHAR,
+        `name` VARCHAR
+    >,
+    `op` VARCHAR
+) WITH (
+    KAFKA_TOPIC = 'retailsync.cdc.products',
+    KEY_FORMAT = 'NONE',
+    VALUE_FORMAT = 'AVRO'
+);
+
+CREATE STREAM IF NOT EXISTS categories_cdc (
+    `after` STRUCT<
+        `category_id` VARCHAR,
+        `name` VARCHAR
+    >,
+    `op` VARCHAR
+) WITH (
+    KAFKA_TOPIC = 'retailsync.cdc.categories',
+    KEY_FORMAT = 'NONE',
+    VALUE_FORMAT = 'AVRO'
+);
+
+CREATE STREAM IF NOT EXISTS stores_cdc (
+    `after` STRUCT<
+        `store_id` VARCHAR,
+        `code` VARCHAR,
+        `name` VARCHAR
+    >,
+    `op` VARCHAR
+) WITH (
+    KAFKA_TOPIC = 'retailsync.cdc.stores',
+    KEY_FORMAT = 'NONE',
+    VALUE_FORMAT = 'AVRO'
+);
+
+-- 2. Latest-state tables keyed by primary key ------------------------------
+-- Delete events have AFTER = null and are skipped by the WHERE clause.
+
+CREATE TABLE IF NOT EXISTS orders_table WITH (
+    KAFKA_TOPIC = 'ksql.orders_latest',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
-    product_id,
-    LATEST_BY_OFFSET(sku) AS sku,
-    LATEST_BY_OFFSET(name) AS product_name,
-    LATEST_BY_OFFSET(category) AS category
-FROM products_stream
-GROUP BY product_id
+SELECT
+    `after`->`order_id` AS order_id,
+    LATEST_BY_OFFSET(`after`->`store_id`) AS store_id,
+    LATEST_BY_OFFSET(`after`->`status`) AS status,
+    LATEST_BY_OFFSET(`after`->`total_vnd`) AS total_vnd
+FROM orders_cdc
+WHERE `after` IS NOT NULL
+GROUP BY `after`->`order_id`
 EMIT CHANGES;
 
--- 3. Stream: Stores (CDC from PostgreSQL 'stores' table)
-CREATE STREAM IF NOT EXISTS stores_stream (
-    store_id VARCHAR,
-    store_name VARCHAR,
-    location VARCHAR,
-    created_at VARCHAR
-) WITH (
-    KAFKA_TOPIC = 'inventory.stores',
-    KEY_FORMAT = 'AVRO',
-    VALUE_FORMAT = 'AVRO'
-);
-
--- 4. Lookup Table: Stores Table (Primary key = store_id)
-CREATE TABLE IF NOT EXISTS stores_table
-WITH (
-    KAFKA_TOPIC = 'ksql.stores_lookup',
+CREATE TABLE IF NOT EXISTS order_items_table WITH (
+    KAFKA_TOPIC = 'ksql.order_items_latest',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
-    store_id,
-    LATEST_BY_OFFSET(store_name) AS store_name,
-    LATEST_BY_OFFSET(location) AS store_location
-FROM stores_stream
-GROUP BY store_id
+SELECT
+    `after`->`order_item_id` AS order_item_id,
+    LATEST_BY_OFFSET(`after`->`order_id`) AS order_id,
+    LATEST_BY_OFFSET(`after`->`product_id`) AS product_id,
+    LATEST_BY_OFFSET(`after`->`quantity`) AS quantity,
+    LATEST_BY_OFFSET(`after`->`line_total_vnd`) AS line_total_vnd
+FROM order_items_cdc
+WHERE `after` IS NOT NULL
+GROUP BY `after`->`order_item_id`
 EMIT CHANGES;
 
--- 5. Stream: Inventory Movements (CDC from PostgreSQL 'inventory_movements' table)
-CREATE STREAM IF NOT EXISTS inventory_movements_stream (
-    movement_id VARCHAR,
-    operation_id VARCHAR,
-    store_id VARCHAR,
-    product_id VARCHAR,
-    movement_type VARCHAR,
-    quantity_delta INTEGER,
-    occurred_at VARCHAR,
-    created_at VARCHAR
-) WITH (
-    KAFKA_TOPIC = 'inventory.inventory_movements',
-    KEY_FORMAT = 'AVRO',
-    VALUE_FORMAT = 'AVRO'
-);
-
--- 6. Intermediate Stream Join: Movements + Product Details
-CREATE STREAM IF NOT EXISTS sales_with_product_stream
-WITH (
-    KAFKA_TOPIC = 'ksql.sales_with_products',
+CREATE TABLE IF NOT EXISTS products_table WITH (
+    KAFKA_TOPIC = 'ksql.products_latest',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
-    m.movement_id AS sale_id,
-    m.operation_id,
-    m.store_id,
-    m.product_id,
+SELECT
+    `after`->`product_id` AS product_id,
+    LATEST_BY_OFFSET(`after`->`category_id`) AS category_id,
+    LATEST_BY_OFFSET(`after`->`sku`) AS sku,
+    LATEST_BY_OFFSET(`after`->`name`) AS product_name
+FROM products_cdc
+WHERE `after` IS NOT NULL
+GROUP BY `after`->`product_id`
+EMIT CHANGES;
+
+CREATE TABLE IF NOT EXISTS categories_table WITH (
+    KAFKA_TOPIC = 'ksql.categories_latest',
+    KEY_FORMAT = 'KAFKA',
+    VALUE_FORMAT = 'AVRO',
+    PARTITIONS = 1
+) AS
+SELECT
+    `after`->`category_id` AS category_id,
+    LATEST_BY_OFFSET(`after`->`name`) AS category_name
+FROM categories_cdc
+WHERE `after` IS NOT NULL
+GROUP BY `after`->`category_id`
+EMIT CHANGES;
+
+CREATE TABLE IF NOT EXISTS stores_table WITH (
+    KAFKA_TOPIC = 'ksql.stores_latest',
+    KEY_FORMAT = 'KAFKA',
+    VALUE_FORMAT = 'AVRO',
+    PARTITIONS = 1
+) AS
+SELECT
+    `after`->`store_id` AS store_id,
+    LATEST_BY_OFFSET(`after`->`code`) AS store_code,
+    LATEST_BY_OFFSET(`after`->`name`) AS store_name
+FROM stores_cdc
+WHERE `after` IS NOT NULL
+GROUP BY `after`->`store_id`
+EMIT CHANGES;
+
+-- 3. Foreign-key joins: order line + order status -> product -> category ----
+
+CREATE TABLE IF NOT EXISTS completed_item_sales WITH (
+    KAFKA_TOPIC = 'ksql.completed_item_sales',
+    KEY_FORMAT = 'KAFKA',
+    VALUE_FORMAT = 'AVRO',
+    PARTITIONS = 1
+) AS
+SELECT
+    i.order_item_id AS order_item_id,
+    i.order_id AS order_id,
+    i.product_id AS product_id,
+    i.quantity AS quantity,
+    i.line_total_vnd AS line_total_vnd,
+    o.store_id AS store_id
+FROM order_items_table i
+INNER JOIN orders_table o ON i.order_id = o.order_id
+WHERE o.status = 'COMPLETED'
+EMIT CHANGES;
+
+CREATE TABLE IF NOT EXISTS item_sales_with_product WITH (
+    KAFKA_TOPIC = 'ksql.item_sales_with_product',
+    KEY_FORMAT = 'KAFKA',
+    VALUE_FORMAT = 'AVRO',
+    PARTITIONS = 1
+) AS
+SELECT
+    s.order_item_id AS order_item_id,
+    s.store_id AS store_id,
+    s.product_id AS product_id,
     p.sku AS product_sku,
-    p.product_name,
-    p.category AS product_category,
-    ABS(m.quantity_delta) AS quantity_sold,
-    m.occurred_at
-FROM inventory_movements_stream m
-INNER JOIN products_table p ON m.product_id = p.product_id
-WHERE m.movement_type = 'sale'
+    p.product_name AS product_name,
+    p.category_id AS category_id,
+    s.quantity AS quantity,
+    s.line_total_vnd AS line_total_vnd
+FROM completed_item_sales s
+INNER JOIN products_table p ON s.product_id = p.product_id
 EMIT CHANGES;
 
--- 7. Full Enriched Stream Join: + Store Details
-CREATE STREAM IF NOT EXISTS enriched_sales_stream
-WITH (
-    KAFKA_TOPIC = 'ksql.enriched_sales',
+CREATE TABLE IF NOT EXISTS item_sales_with_category WITH (
+    KAFKA_TOPIC = 'ksql.item_sales_with_category',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
-    s.sale_id,
-    s.operation_id,
-    s.store_id,
-    st.store_name,
-    st.store_location,
-    s.product_id,
-    s.product_sku,
-    s.product_name,
-    s.product_category,
-    s.quantity_sold,
-    s.occurred_at
-FROM sales_with_product_stream s
+SELECT
+    s.order_item_id AS order_item_id,
+    s.store_id AS store_id,
+    c.category_name AS category_name,
+    s.quantity AS quantity,
+    s.line_total_vnd AS line_total_vnd
+FROM item_sales_with_product s
+INNER JOIN categories_table c ON s.category_id = c.category_id
+EMIT CHANGES;
+
+CREATE TABLE IF NOT EXISTS item_sales_with_store WITH (
+    KAFKA_TOPIC = 'ksql.item_sales_with_store',
+    KEY_FORMAT = 'KAFKA',
+    VALUE_FORMAT = 'AVRO',
+    PARTITIONS = 1
+) AS
+SELECT
+    s.order_item_id AS order_item_id,
+    st.store_name AS store_name,
+    s.quantity AS quantity,
+    s.line_total_vnd AS line_total_vnd
+FROM completed_item_sales s
 INNER JOIN stores_table st ON s.store_id = st.store_id
 EMIT CHANGES;
 
--- 8. Continuous Aggregation: Sales Leaderboard by Category (5-minute Tumbling Window)
-CREATE TABLE IF NOT EXISTS category_sales_analytics
-WITH (
+-- 4. Continuous aggregations (running totals over COMPLETED orders) --------
+
+CREATE TABLE IF NOT EXISTS category_sales_analytics WITH (
     KAFKA_TOPIC = 'ksql.category_sales_analytics',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
-    product_category,
-    COUNT(*) AS total_transactions,
-    SUM(quantity_sold) AS total_units_sold
-FROM enriched_sales_stream
-WINDOW TUMBLING (SIZE 5 MINUTES)
-GROUP BY product_category
+SELECT
+    category_name,
+    COUNT(*) AS total_line_items,
+    SUM(quantity) AS total_units_sold,
+    SUM(line_total_vnd) AS total_revenue_vnd
+FROM item_sales_with_category
+GROUP BY category_name
 EMIT CHANGES;
 
--- 9. Continuous Aggregation: Store Sales Performance (5-minute Tumbling Window)
-CREATE TABLE IF NOT EXISTS store_sales_analytics
-WITH (
+CREATE TABLE IF NOT EXISTS store_sales_analytics WITH (
     KAFKA_TOPIC = 'ksql.store_sales_analytics',
     KEY_FORMAT = 'KAFKA',
     VALUE_FORMAT = 'AVRO',
     PARTITIONS = 1
 ) AS
-SELECT 
+SELECT
     store_name,
-    COUNT(*) AS total_sales_orders,
-    SUM(quantity_sold) AS total_units_sold
-FROM enriched_sales_stream
-WINDOW TUMBLING (SIZE 5 MINUTES)
+    COUNT(*) AS total_line_items,
+    SUM(quantity) AS total_units_sold,
+    SUM(line_total_vnd) AS total_revenue_vnd
+FROM item_sales_with_store
 GROUP BY store_name
-EMIT CHANGES;
-
--- 10. Stream: Inventory Balances (CDC from PostgreSQL 'inventory_balances' table)
-CREATE STREAM IF NOT EXISTS inventory_balances_stream (
-    store_id VARCHAR,
-    product_id VARCHAR,
-    quantity INTEGER,
-    version BIGINT,
-    updated_at VARCHAR
-) WITH (
-    KAFKA_TOPIC = 'inventory.inventory_balances',
-    KEY_FORMAT = 'AVRO',
-    VALUE_FORMAT = 'AVRO'
-);
-
--- 11. Stream Join: Balances + Product Info
-CREATE STREAM IF NOT EXISTS balances_with_products_stream
-WITH (
-    KAFKA_TOPIC = 'ksql.balances_with_products',
-    KEY_FORMAT = 'KAFKA',
-    VALUE_FORMAT = 'AVRO',
-    PARTITIONS = 1
-) AS
-SELECT 
-    b.store_id,
-    b.product_id,
-    p.sku AS product_sku,
-    p.product_name,
-    p.category AS product_category,
-    b.quantity AS remaining_stock,
-    b.version AS balance_version,
-    b.updated_at
-FROM inventory_balances_stream b
-INNER JOIN products_table p ON b.product_id = p.product_id
-EMIT CHANGES;
-
--- 12. Real-Time Critical Low Stock Alert Stream (Stock <= 25 units with Store Name)
-CREATE STREAM IF NOT EXISTS low_stock_alerts_stream
-WITH (
-    KAFKA_TOPIC = 'ksql.low_stock_alerts',
-    KEY_FORMAT = 'KAFKA',
-    VALUE_FORMAT = 'AVRO',
-    PARTITIONS = 1
-) AS
-SELECT 
-    bp.store_id,
-    st.store_name,
-    bp.product_id,
-    bp.product_sku,
-    bp.product_name,
-    bp.product_category,
-    bp.remaining_stock,
-    bp.balance_version,
-    bp.updated_at
-FROM balances_with_products_stream bp
-INNER JOIN stores_table st ON bp.store_id = st.store_id
-WHERE bp.remaining_stock <= 25
 EMIT CHANGES;

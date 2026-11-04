@@ -1,7 +1,7 @@
 {
   "type": "record",
   "name": "Envelope",
-  "namespace": "retailsync.cdc.inventory_movements",
+  "namespace": "retailsync.cdc.restocks",
   "fields": [
     {
       "name": "before",
@@ -10,15 +10,17 @@
         {
           "type": "record",
           "name": "Value",
-          "namespace": "retailsync.cdc.inventory_movements",
+          "namespace": "retailsync.cdc.restocks",
           "fields": [
             {
-              "name": "movement_id",
+              "name": "restock_id",
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "00000000-0000-0000-0000-000000000000",
                 "connect.name": "io.debezium.data.Uuid"
-              }
+              },
+              "default": "00000000-0000-0000-0000-000000000000"
             },
             {
               "name": "operation_id",
@@ -49,18 +51,7 @@
               }
             },
             {
-              "name": "movement_type",
-              "type": {
-                "type": "string",
-                "connect.version": 1,
-                "connect.parameters": {
-                  "allowed": "SALE,RESTOCK,RETURN"
-                },
-                "connect.name": "io.debezium.data.Enum"
-              }
-            },
-            {
-              "name": "quantity_delta",
+              "name": "quantity",
               "type": "int"
             },
             {
@@ -92,19 +83,23 @@
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "1970-01-01T00:00:00.000000Z",
                 "connect.name": "io.debezium.time.ZonedTimestamp"
-              }
+              },
+              "default": "1970-01-01T00:00:00.000000Z"
             },
             {
               "name": "created_at",
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "1970-01-01T00:00:00.000000Z",
                 "connect.name": "io.debezium.time.ZonedTimestamp"
-              }
+              },
+              "default": "1970-01-01T00:00:00.000000Z"
             }
           ],
-          "connect.name": "retailsync.cdc.inventory_movements.Value"
+          "connect.name": "retailsync.cdc.restocks.Value"
         }
       ],
       "default": null
@@ -113,7 +108,7 @@
       "name": "after",
       "type": [
         "null",
-        "retailsync.cdc.inventory_movements.Value"
+        "retailsync.cdc.restocks.Value"
       ],
       "default": null
     },
@@ -246,5 +241,5 @@
     }
   ],
   "connect.version": 1,
-  "connect.name": "retailsync.cdc.inventory_movements.Envelope"
+  "connect.name": "retailsync.cdc.restocks.Envelope"
 }

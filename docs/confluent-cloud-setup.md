@@ -44,7 +44,7 @@ CDC topics (1 partition, `cleanup.policy=compact`, RF 3), one per replicated tab
 in [`cdc-contracts.md`](cdc-contracts.md):
 
 `retailsync.cdc.` + `categories`, `products`, `stores`, `customers`, `inventory_balances`,
-`inventory_movements`, `sales_orders`, `sales_order_items`, `sales_returns`,
+`restocks`, `sales_orders`, `sales_order_items`, `sales_returns`,
 `sales_return_items`.
 
 Connect internal topics (compacted, RF 3): `retailsync.connect-configs` (1 partition),

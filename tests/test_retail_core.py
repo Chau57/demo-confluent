@@ -4,12 +4,12 @@ def source(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 def test_schema_contains_complete_retail_aggregates() -> None:
     sql = source("db/migrations/001_schema.sql")
-    for table in ("categories", "customers", "loyalty_tiers", "sales_orders", "sales_order_items", "sales_returns", "sales_return_items", "idempotency_keys"):
+    for table in ("categories", "customers", "loyalty_tiers", "restocks", "sales_orders", "sales_order_items", "sales_returns", "sales_return_items", "idempotency_keys"):
         assert f"CREATE TABLE IF NOT EXISTS {table}" in sql
+    assert "inventory_movements" not in sql
     assert "enforce_return_quantity" in sql
     assert "NUMERIC(14,0)" in sql
     legacy = source("db/migrations/000_legacy_to_retail_core.sql")
-    assert "RENAME VALUE 'sale' TO 'SALE'" in legacy
     assert "ALTER COLUMN category_id SET NOT NULL" in legacy
 def test_api_contract_routes_exist() -> None:
     orders = source("backend/routers/orders.py")

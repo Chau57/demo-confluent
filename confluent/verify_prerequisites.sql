@@ -17,7 +17,7 @@ SELECT rolname, rolcanlogin, rolreplication FROM pg_roles WHERE rolname = 'debez
 SELECT t AS tbl, has_table_privilege('debezium_user', 'public.' || t, 'SELECT') AS can_select
 FROM unnest(ARRAY[
   'categories','products','stores','customers','inventory_balances',
-  'inventory_movements','sales_orders','sales_order_items','sales_returns',
+  'restocks','sales_orders','sales_order_items','sales_returns',
   'sales_return_items'
 ]) AS t;
 
@@ -25,7 +25,7 @@ FROM unnest(ARRAY[
 SELECT conrelid::regclass AS tbl, conname FROM pg_constraint
 WHERE contype = 'p' AND conrelid::regclass::text IN (
   'categories','products','stores','customers','inventory_balances',
-  'inventory_movements','sales_orders','sales_order_items','sales_returns',
+  'restocks','sales_orders','sales_order_items','sales_returns',
   'sales_return_items'
 );
 

@@ -116,7 +116,7 @@ class RestockRequest(BaseModel):
 
 
 class RestockResponse(BaseModel):
-    movement_id: uuid.UUID
+    restock_id: uuid.UUID
     store_id: uuid.UUID
     product_id: uuid.UUID
     new_quantity: int

@@ -14,7 +14,7 @@ integer VND (`NUMERIC(14,0)`); timestamps are UTC.
 | `customers` | `customer_id`, unique nullable `email`/`phone`, `name`, `active` |
 | `loyalty_tiers` | `tier_id`, unique `name`, non-overlapping `min_points`, optional `max_points` |
 | `inventory_balances` | PK `(store_id, product_id)`, non-negative `quantity`, `version`, `updated_at` |
-| `inventory_movements` | `movement_id`, unique idempotency relation, store/product, type, signed delta, order/return reference |
+| `restocks` | `restock_id`, unique idempotency relation, store/product, positive quantity (stock received) |
 | `sales_orders` | `order_id`, customer/store, `PENDING|COMPLETED|CANCELLED`, total snapshot, idempotency key, timestamps |
 | `sales_order_items` | `order_item_id`, order/product, positive quantity, unit-price snapshot, line total |
 | `sales_returns` | `return_id`, original order, idempotency key, refund total, timestamps |
@@ -23,8 +23,8 @@ integer VND (`NUMERIC(14,0)`); timestamps are UTC.
 
 Orders/items and returns/items are immutable after their valid state transition except for
 explicit status/timestamp fields. The aggregate returned quantity for an order item cannot exceed
-its purchased quantity. Inventory changes always have a corresponding movement in the same
-transaction.
+its purchased quantity. Stock received from suppliers is recorded in `restocks`; sales and
+returns change `inventory_balances` in the same transaction as their order or return rows.
 
 ## Replica and serving databases
 

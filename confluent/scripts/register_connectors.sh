@@ -55,7 +55,7 @@ files=(
   jdbc-sink-sales-returns.json
   jdbc-sink-sales-return-items.json
   jdbc-sink-balances.json
-  jdbc-sink-movements.json
+  jdbc-sink-restocks.json
   serving-sink-inventory-availability.json
   serving-sink-customer-loyalty.json
   serving-sink-low-stock-alerts.json
@@ -66,7 +66,7 @@ done
 
 obsolete=(
   retailsync-debezium-source retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores
-  retail-jdbc-sink-balances retail-jdbc-sink-movements
+  retail-jdbc-sink-balances retail-jdbc-sink-movements retailsync-jdbc-sink-inventory-movements
   retail-route-sink-customers retail-route-sink-sales
   retail-route-sink-shipments retail-route-sink-sensors retail-transform-sink-inventory
   retail-transform-sink-customers retail-transform-sink-sales

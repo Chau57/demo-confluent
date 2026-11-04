@@ -29,7 +29,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.stores,
   public.customers,
   public.inventory_balances,
-  public.inventory_movements,
+  public.restocks,
   public.sales_orders,
   public.sales_order_items,
   public.sales_returns,

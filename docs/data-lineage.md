@@ -62,8 +62,8 @@ flowchart LR
     connector_retailsync_jdbc_sink_categories{{"retailsync-jdbc-sink-categories"}}
     connector_retailsync_jdbc_sink_customers{{"retailsync-jdbc-sink-customers"}}
     connector_retailsync_jdbc_sink_inventory_balances{{"retailsync-jdbc-sink-inventory-balances"}}
-    connector_retailsync_jdbc_sink_inventory_movements{{"retailsync-jdbc-sink-inventory-movements"}}
     connector_retailsync_jdbc_sink_products{{"retailsync-jdbc-sink-products"}}
+    connector_retailsync_jdbc_sink_restocks{{"retailsync-jdbc-sink-restocks"}}
     connector_retailsync_jdbc_sink_sales_order_items{{"retailsync-jdbc-sink-sales-order-items"}}
     connector_retailsync_jdbc_sink_sales_orders{{"retailsync-jdbc-sink-sales-orders"}}
     connector_retailsync_jdbc_sink_sales_return_items{{"retailsync-jdbc-sink-sales-return-items"}}
@@ -80,8 +80,8 @@ flowchart LR
     table_source_categories["categories"]
     table_source_customers["customers"]
     table_source_inventory_balances["inventory_balances"]
-    table_source_inventory_movements["inventory_movements"]
     table_source_products["products"]
+    table_source_restocks["restocks"]
     table_source_sales_order_items["sales_order_items"]
     table_source_sales_orders["sales_orders"]
     table_source_sales_return_items["sales_return_items"]
@@ -92,9 +92,9 @@ flowchart LR
     table_target_customers["customers"]
     table_target_inventory_availability["inventory_availability"]
     table_target_inventory_balances["inventory_balances"]
-    table_target_inventory_movements["inventory_movements"]
     table_target_low_stock_alerts["low_stock_alerts"]
     table_target_products["products"]
+    table_target_restocks["restocks"]
     table_target_sales_order_items["sales_order_items"]
     table_target_sales_orders["sales_orders"]
     table_target_sales_return_items["sales_return_items"]
@@ -106,8 +106,8 @@ flowchart LR
     topic_retailsync_cdc_categories(["retailsync.cdc.categories"])
     topic_retailsync_cdc_customers(["retailsync.cdc.customers"])
     topic_retailsync_cdc_inventory_balances(["retailsync.cdc.inventory_balances"])
-    topic_retailsync_cdc_inventory_movements(["retailsync.cdc.inventory_movements"])
     topic_retailsync_cdc_products(["retailsync.cdc.products"])
+    topic_retailsync_cdc_restocks(["retailsync.cdc.restocks"])
     topic_retailsync_cdc_sales_order_items(["retailsync.cdc.sales_order_items"])
     topic_retailsync_cdc_sales_orders(["retailsync.cdc.sales_orders"])
     topic_retailsync_cdc_sales_return_items(["retailsync.cdc.sales_return_items"])
@@ -130,9 +130,9 @@ flowchart LR
     db_Source_PostgreSQL --> table_source_inventory_balances
     table_source_inventory_balances --> connector_retailsync_debezium_transactions
     connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_inventory_balances
-    db_Source_PostgreSQL --> table_source_inventory_movements
-    table_source_inventory_movements --> connector_retailsync_debezium_transactions
-    connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_inventory_movements
+    db_Source_PostgreSQL --> table_source_restocks
+    table_source_restocks --> connector_retailsync_debezium_transactions
+    connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_restocks
     db_Source_PostgreSQL --> table_source_sales_orders
     table_source_sales_orders --> connector_retailsync_debezium_transactions
     connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_sales_orders
@@ -154,12 +154,12 @@ flowchart LR
     topic_retailsync_cdc_customers -->|"upsert"| connector_retailsync_jdbc_sink_customers
     connector_retailsync_jdbc_sink_customers --> table_target_customers
     table_target_customers --> db_Replica___serving_PostgreSQL
-    topic_retailsync_cdc_inventory_movements -->|"upsert"| connector_retailsync_jdbc_sink_inventory_movements
-    connector_retailsync_jdbc_sink_inventory_movements --> table_target_inventory_movements
-    table_target_inventory_movements --> db_Replica___serving_PostgreSQL
     topic_retailsync_cdc_products -->|"upsert"| connector_retailsync_jdbc_sink_products
     connector_retailsync_jdbc_sink_products --> table_target_products
     table_target_products --> db_Replica___serving_PostgreSQL
+    topic_retailsync_cdc_restocks -->|"upsert"| connector_retailsync_jdbc_sink_restocks
+    connector_retailsync_jdbc_sink_restocks --> table_target_restocks
+    table_target_restocks --> db_Replica___serving_PostgreSQL
     topic_retailsync_cdc_sales_order_items -->|"upsert"| connector_retailsync_jdbc_sink_sales_order_items
     connector_retailsync_jdbc_sink_sales_order_items --> table_target_sales_order_items
     table_target_sales_order_items --> db_Replica___serving_PostgreSQL
@@ -220,7 +220,7 @@ flowchart LR
 | connector: `retailsync-debezium-reference` | topic: `retailsync.cdc.products` | Avro envelope |
 | connector: `retailsync-debezium-reference` | topic: `retailsync.cdc.stores` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.inventory_balances` | Avro envelope |
-| connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.inventory_movements` | Avro envelope |
+| connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.restocks` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_order_items` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_orders` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_return_items` | Avro envelope |
@@ -228,8 +228,8 @@ flowchart LR
 | connector: `retailsync-jdbc-sink-categories` | table: `target.categories` |  |
 | connector: `retailsync-jdbc-sink-customers` | table: `target.customers` |  |
 | connector: `retailsync-jdbc-sink-inventory-balances` | table: `target.inventory_balances` |  |
-| connector: `retailsync-jdbc-sink-inventory-movements` | table: `target.inventory_movements` |  |
 | connector: `retailsync-jdbc-sink-products` | table: `target.products` |  |
+| connector: `retailsync-jdbc-sink-restocks` | table: `target.restocks` |  |
 | connector: `retailsync-jdbc-sink-sales-order-items` | table: `target.sales_order_items` |  |
 | connector: `retailsync-jdbc-sink-sales-orders` | table: `target.sales_orders` |  |
 | connector: `retailsync-jdbc-sink-sales-return-items` | table: `target.sales_return_items` |  |
@@ -243,8 +243,8 @@ flowchart LR
 | db: `Source PostgreSQL` | table: `source.categories` |  |
 | db: `Source PostgreSQL` | table: `source.customers` |  |
 | db: `Source PostgreSQL` | table: `source.inventory_balances` |  |
-| db: `Source PostgreSQL` | table: `source.inventory_movements` |  |
 | db: `Source PostgreSQL` | table: `source.products` |  |
+| db: `Source PostgreSQL` | table: `source.restocks` |  |
 | db: `Source PostgreSQL` | table: `source.sales_order_items` |  |
 | db: `Source PostgreSQL` | table: `source.sales_orders` |  |
 | db: `Source PostgreSQL` | table: `source.sales_return_items` |  |
@@ -256,8 +256,8 @@ flowchart LR
 | table: `source.categories` | connector: `retailsync-debezium-reference` |  |
 | table: `source.customers` | connector: `retailsync-debezium-reference` |  |
 | table: `source.inventory_balances` | connector: `retailsync-debezium-transactions` |  |
-| table: `source.inventory_movements` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.products` | connector: `retailsync-debezium-reference` |  |
+| table: `source.restocks` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.sales_order_items` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.sales_orders` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.sales_return_items` | connector: `retailsync-debezium-transactions` |  |
@@ -270,10 +270,10 @@ flowchart LR
 | table: `target.inventory_availability` | api: `GET /api/inventory/availability` | read |
 | table: `target.inventory_availability` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.inventory_balances` | db: `Replica + serving PostgreSQL` |  |
-| table: `target.inventory_movements` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.low_stock_alerts` | api: `GET /api/inventory/alerts` | read |
 | table: `target.low_stock_alerts` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.products` | db: `Replica + serving PostgreSQL` |  |
+| table: `target.restocks` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.sales_order_items` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.sales_orders` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.sales_return_items` | db: `Replica + serving PostgreSQL` |  |
@@ -287,10 +287,10 @@ flowchart LR
 | topic: `retailsync.cdc.inventory_balances` | connector: `retailsync-jdbc-sink-inventory-balances` | upsert |
 | topic: `retailsync.cdc.inventory_balances` | job: `Flink Cloud retailsync-inventory-availability` |  |
 | topic: `retailsync.cdc.inventory_balances` | job: `Flink Cloud retailsync-low-stock-alerts` |  |
-| topic: `retailsync.cdc.inventory_movements` | connector: `retailsync-jdbc-sink-inventory-movements` | upsert |
 | topic: `retailsync.cdc.products` | connector: `retailsync-jdbc-sink-products` | upsert |
 | topic: `retailsync.cdc.products` | job: `Flink Cloud retailsync-inventory-availability` |  |
 | topic: `retailsync.cdc.products` | job: `Flink Cloud retailsync-low-stock-alerts` |  |
+| topic: `retailsync.cdc.restocks` | connector: `retailsync-jdbc-sink-restocks` | upsert |
 | topic: `retailsync.cdc.sales_order_items` | connector: `retailsync-jdbc-sink-sales-order-items` | upsert |
 | topic: `retailsync.cdc.sales_orders` | connector: `retailsync-jdbc-sink-sales-orders` | upsert |
 | topic: `retailsync.cdc.sales_orders` | job: `Flink Cloud retailsync-customer-loyalty` |  |

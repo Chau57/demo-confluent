@@ -11,9 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
-    Customer, IdempotencyKey, InventoryBalance, InventoryMovement,
-    MovementTypeEnum, OrderStatusEnum, Product, SalesOrder, SalesOrderItem,
-    SalesReturn, SalesReturnItem, Store,
+    Customer, IdempotencyKey, InventoryBalance, OrderStatusEnum, Product,
+    Restock, SalesOrder, SalesOrderItem, SalesReturn, SalesReturnItem, Store,
 )
 from schemas import (
     CompleteOrderResponse, CreateOrderRequest, CreateReturnRequest,
@@ -215,12 +214,6 @@ async def complete_order(
             balance.quantity -= item.quantity
             balance.version += 1
             balance.updated_at = now
-            session.add(InventoryMovement(
-                movement_id=uuid.uuid4(), operation_id=order.order_id,
-                idempotency_key=key, store_id=order.store_id, product_id=item.product_id,
-                movement_type=MovementTypeEnum.sale, quantity_delta=-item.quantity,
-                order_id=order.order_id, occurred_at=now,
-            ))
         order.status = OrderStatusEnum.completed
         order.completed_at = now
         _record_key(session, "complete-order", key, request_hash, "order", order.order_id)
@@ -236,11 +229,11 @@ async def restock(
     async with session.begin():
         previous = await _idempotency(session, "restock", key, request_hash)
         if previous:
-            movement = await session.get(InventoryMovement, previous.result_id)
-            balance = await session.get(InventoryBalance, (movement.store_id, movement.product_id))
+            restock_row = await session.get(Restock, previous.result_id)
+            balance = await session.get(InventoryBalance, (restock_row.store_id, restock_row.product_id))
             return RestockResponse(
-                movement_id=movement.movement_id, store_id=movement.store_id,
-                product_id=movement.product_id, new_quantity=balance.quantity,
+                restock_id=restock_row.restock_id, store_id=restock_row.store_id,
+                product_id=restock_row.product_id, new_quantity=balance.quantity,
                 version=balance.version, replayed=True,
             )
         balance = (await session.execute(
@@ -252,19 +245,18 @@ async def restock(
         if not balance:
             raise NotFoundError("Inventory balance not found")
         now = datetime.now(timezone.utc)
-        movement = InventoryMovement(
-            movement_id=uuid.uuid4(), operation_id=uuid.uuid4(), idempotency_key=key,
+        restock_row = Restock(
+            restock_id=uuid.uuid4(), operation_id=uuid.uuid4(), idempotency_key=key,
             store_id=request.store_id, product_id=request.product_id,
-            movement_type=MovementTypeEnum.restock, quantity_delta=request.quantity,
-            occurred_at=now,
+            quantity=request.quantity, occurred_at=now,
         )
-        session.add(movement)
+        session.add(restock_row)
         balance.quantity += request.quantity
         balance.version += 1
         balance.updated_at = now
-        _record_key(session, "restock", key, request_hash, "movement", movement.movement_id)
+        _record_key(session, "restock", key, request_hash, "restock", restock_row.restock_id)
         response = RestockResponse(
-            movement_id=movement.movement_id, store_id=request.store_id,
+            restock_id=restock_row.restock_id, store_id=request.store_id,
             product_id=request.product_id, new_quantity=balance.quantity, version=balance.version,
         )
     return response
@@ -331,7 +323,7 @@ async def create_return(
             refund_total_vnd=Decimal(0), created_at=now,
         )
         session.add(sale_return)
-        # Establish the parent row before movement rows reference return_id.
+        # Establish the parent row before return items reference return_id.
         await session.flush()
         response_items = []
         total = Decimal(0)
@@ -353,12 +345,6 @@ async def create_return(
                 balance.quantity += line.quantity
                 balance.version += 1
                 balance.updated_at = now
-                session.add(InventoryMovement(
-                    movement_id=uuid.uuid4(), operation_id=sale_return.return_id,
-                    idempotency_key=key, store_id=order.store_id, product_id=item.product_id,
-                    movement_type=MovementTypeEnum.return_, quantity_delta=line.quantity,
-                    order_id=order_id, return_id=sale_return.return_id, occurred_at=now,
-                ))
         sale_return.refund_total_vnd = total
         _record_key(session, "create-return", key, request_hash, "return", sale_return.return_id)
         response = ReturnResponse(

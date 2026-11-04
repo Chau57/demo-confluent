@@ -22,7 +22,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(
         """
-        DROP TABLE IF EXISTS idempotency_keys, inventory_movements,
+        DROP TABLE IF EXISTS idempotency_keys, restocks, inventory_movements,
           sales_return_items, sales_returns, sales_order_items, sales_orders,
           inventory_balances, loyalty_tiers, customers, products, stores,
           categories CASCADE;

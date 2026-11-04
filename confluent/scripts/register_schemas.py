@@ -101,16 +101,15 @@ CDC_TABLES: dict[str, dict[str, Any]] = {
             ("updated_at", "ts", False, DB_DEFAULT),
         ],
     },
-    "inventory_movements": {
-        "key": ["movement_id"],
+    "restocks": {
+        "key": ["restock_id"],
         "columns": [
-            ("movement_id", "uuid", False, DB_DEFAULT),
+            ("restock_id", "uuid", False, DB_DEFAULT),
             ("operation_id", "uuid", False, None),
             ("idempotency_key", "text", False, None),
             ("store_id", "uuid", False, None),
             ("product_id", "uuid", False, None),
-            ("movement_type", "enum:SALE,RESTOCK,RETURN", False, None),
-            ("quantity_delta", "int", False, None),
+            ("quantity", "int", False, None),
             ("order_id", "uuid", True, None),
             ("return_id", "uuid", True, None),
             ("occurred_at", "ts", False, DB_DEFAULT),
