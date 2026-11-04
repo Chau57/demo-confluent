@@ -10,8 +10,6 @@ CREATE TABLE IF NOT EXISTS cdc_sales_orders (
     status STRING,
     total_vnd DECIMAL(14, 0),
     idempotency_key STRING,
-    created_at TIMESTAMP_LTZ(3),
-    completed_at TIMESTAMP_LTZ(3),
     PRIMARY KEY (order_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -28,7 +26,6 @@ CREATE TABLE IF NOT EXISTS cdc_sales_returns (
     order_id STRING,
     idempotency_key STRING,
     refund_total_vnd DECIMAL(14, 0),
-    created_at TIMESTAMP_LTZ(3),
     PRIMARY KEY (return_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -44,14 +41,16 @@ CREATE TABLE IF NOT EXISTS customer_loyalty_sink (
     customer_id STRING,
     total_points BIGINT,
     tier STRING,
-    as_of TIMESTAMP_LTZ(3),
+    as_of TIMESTAMP(3),
     PRIMARY KEY (customer_id) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
     'topic' = 'customer.loyalty_scores',
     'properties.bootstrap.servers' = 'kafka:29092',
-    'key.format' = 'json',
-    'value.format' = 'json'
+    'key.format' = 'avro-confluent',
+    'key.avro-confluent.url' = 'http://schema-registry:8081',
+    'value.format' = 'avro-confluent',
+    'value.avro-confluent.url' = 'http://schema-registry:8081'
 );
 
 CREATE VIEW IF NOT EXISTS order_returns_agg AS
@@ -87,5 +86,5 @@ SELECT
         WHEN COALESCE(total_points, 0) >= 500 THEN 'SILVER'
         ELSE 'BRONZE'
     END AS tier,
-    CURRENT_TIMESTAMP AS as_of
+    CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS as_of
 FROM customer_totals;

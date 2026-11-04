@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ConnectSourceOffset",
+  "description": "Source-connector offset map. Debezium PostgreSQL stores values such as lsn, txId and ts_usec. Written by Connect's internal JsonConverter, so documentation only.",
+  "type": "object",
+  "properties": {
+    "lsn": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "txId": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "ts_usec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [],
+  "additionalProperties": true
+}

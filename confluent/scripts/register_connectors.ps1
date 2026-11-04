@@ -36,7 +36,7 @@ do {
 } until ($ready)
 
 $files = @(
-    "debezium-source.json", "jdbc-sink-categories.json", "jdbc-sink-stores.json",
+    "debezium-reference.json", "debezium-transactions.json", "jdbc-sink-categories.json", "jdbc-sink-stores.json",
     "jdbc-sink-customers.json", "jdbc-sink-products.json", "jdbc-sink-sales-orders.json",
     "jdbc-sink-sales-order-items.json", "jdbc-sink-sales-returns.json",
     "jdbc-sink-sales-return-items.json", "jdbc-sink-balances.json", "jdbc-sink-movements.json",
@@ -63,7 +63,7 @@ foreach ($file in $files) {
     Write-Host "Configured $($document.name)"
 }
 $obsolete = @(
-    "retail-debezium-source", "retail-jdbc-sink-products", "retail-jdbc-sink-stores",
+    "retailsync-debezium-source", "retail-debezium-source", "retail-jdbc-sink-products", "retail-jdbc-sink-stores",
     "retail-jdbc-sink-balances", "retail-jdbc-sink-movements", "retail-route-sink-customers",
     "retail-route-sink-sales", "retail-route-sink-shipments", "retail-route-sink-sensors",
     "retail-transform-sink-inventory", "retail-transform-sink-customers",

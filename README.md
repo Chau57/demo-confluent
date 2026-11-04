@@ -91,6 +91,73 @@ Debezium envelopes are retained on compacted `retailsync.cdc.<table>` topics; JD
 unwrap at the target boundary, upsert by Avro record key, and hard-delete on tombstones.
 See [the CDC contracts](docs/cdc-contracts.md) and [local operations](confluent/README.md).
 
+## Data lineage
+
+[`docs/data-lineage.md`](docs/data-lineage.md) shows Postgres → Debezium → `retailsync.cdc.*` →
+JDBC replica and Flink → serving topics → serving tables → API endpoints, with an edge table and
+a per-source-table trace to each endpoint. It is generated from the connector configs, Flink SQL,
+and backend routers, so it cannot drift silently:
+
+```bash
+python scripts/generate_lineage.py          # regenerate the document
+python scripts/generate_lineage.py --check  # exit 1 if it is stale (also enforced by pytest)
+```
+
+This is *declared* lineage, not runtime telemetry; it does not prove records flowed. Confluent's
+interactive Stream Lineage is documented as a Confluent Cloud feature (Platform clusters appear
+there only after registration with Unified Stream Manager); it is not part of this local stack.
+
+
+## Integration validation and demo (SPEC-005)
+
+[`scripts/demo.sh`](scripts/demo.sh) wraps the existing lifecycle scripts (run with `bash`):
+
+```bash
+bash scripts/demo.sh provision                  # start local infrastructure (idempotent)
+bash scripts/demo.sh deploy                     # roles, connectors, Flink jobs (idempotent)
+bash scripts/demo.sh seed                       # alembic upgrade head + deterministic seed
+bash scripts/demo.sh run                        # the four end-to-end scenarios + evidence
+bash scripts/demo.sh inspect                    # component status + CDC convergence
+bash scripts/demo.sh cleanup                    # dry run: lists what would be removed
+bash scripts/demo.sh cleanup --execute          # removes only Compose project 'retailsync'
+```
+
+`cleanup` reports remaining containers and project volumes afterwards. Volumes survive unless
+`--volumes --confirm-volumes=delete-retailsync-volumes` is also given; cloud resources and
+unrelated containers, volumes, and topics are never touched. The backend container receives
+`SERVING_DB_URL` for derived reads but does not depend on the replica for writes.
+
+`scripts/e2e_validation.py` drives the real API and observes the replica, Kafka, and serving
+API for: completed sale, low-stock transition, loyalty award, and partial return (default).
+Extra cases: `concurrent_sale`, `duplicate_events`, `throughput_burst` (`--burst N`), and the
+disruptive `connector_restart` / `flink_recovery` (need `--allow-disruptive`; they restart only
+RetailSync's own connectors and Flink jobs). Each run writes `evidence/<run-id>.json` with the
+input IDs, correlation id (`<run-id>:<scenario>`), expected and observed state, the polling
+bound, and these timestamps: `source_commit`, `cdc_record` (Kafka record time),
+`flink_output` (Kafka record time), `replica_visible`, and `serving_visible`. Any interval
+without both endpoints is reported as `not measured`.
+
+Test suites:
+
+```bash
+python -m pytest tests                                   # fast: unit, static, lifecycle safety
+RETAILSYNC_TEST_DB_URL=... python -m pytest tests/test_retail_integration.py   # DB integration
+RETAILSYNC_CDC_LIVE=1 python -m pytest tests/test_cdc_replication.py           # CDC (connector)
+RETAILSYNC_E2E_LIVE=1 python -m pytest tests/test_integration_validation.py    # full stack
+RETAILSYNC_E2E_LIVE=1 RETAILSYNC_E2E_DISRUPTIVE=1 python -m pytest tests/test_integration_validation.py
+```
+
+The live runner needs `psycopg2` and `confluent-kafka` (`scripts/requirements-kafka.txt`) and
+reads `RETAILSYNC_API_URL`, `RETAILSYNC_E2E_SOURCE_DB_URL`, `RETAILSYNC_E2E_TARGET_DB_URL`,
+`CONNECT_URL`, and `KAFKA_BOOTSTRAP` (defaults match the local Compose ports).
+
+### Measured results
+
+No baseline run against the full stack has been recorded yet, so **no latency, throughput, or
+timeout envelope is claimed**: every figure is `not measured` until `demo.sh run` produces an
+evidence file. After a baseline, copy figures from that file (with its run id) into this
+section; do not estimate them.
+
 ## Repository layout
 
 ```text

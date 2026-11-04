@@ -30,6 +30,6 @@ WHERE contype = 'p' AND conrelid::regclass::text IN (
 );
 
 -- 6. Replication slots check
---    expect: retailsync_cdc_slot with plugin = pgoutput once connector starts.
+--    expect: retailsync_ref_slot and retailsync_txn_slot with plugin = pgoutput once connectors start.
 SELECT slot_name, plugin, slot_type, active, restart_lsn
 FROM pg_replication_slots;

@@ -7,7 +7,8 @@ CONNECT_URL="${CONNECT_URL:-http://localhost:8083}"
 COMMAND="${1:-status}"
 
 connectors=(
-  retailsync-debezium-source
+  retailsync-debezium-reference
+  retailsync-debezium-transactions
   retailsync-jdbc-sink-categories
   retailsync-jdbc-sink-stores
   retailsync-jdbc-sink-customers

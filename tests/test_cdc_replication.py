@@ -30,15 +30,27 @@ def load(name: str) -> dict:
     return json.loads((CONNECTORS / name).read_text(encoding="utf-8"))
 
 
-def test_source_has_exact_retailsync_allowlist_and_envelope_contract() -> None:
-    config = load("debezium-source.json")["config"]
-    assert set(config["table.include.list"].split(",")) == {f"public.{table}" for table in TABLES}
-    assert config["plugin.name"] == "pgoutput"
-    assert config["publication.autocreate.mode"] == "disabled"
-    assert config["transforms"] == "reroute"
-    assert config["transforms.reroute.topic.replacement"] == "retailsync.cdc.$1"
-    assert "unwrap" not in config["transforms"]
-    assert config["tombstones.on.delete"] == "true"
+REFERENCE_TABLES = {"categories", "products", "stores", "customers"}
+
+
+def test_sources_have_exact_retailsync_allowlist_and_envelope_contract() -> None:
+    reference = load("debezium-reference.json")["config"]
+    transactions = load("debezium-transactions.json")["config"]
+    listed = [set(c["table.include.list"].split(",")) for c in (reference, transactions)]
+    assert listed[0] == {f"public.{t}" for t in REFERENCE_TABLES}
+    assert listed[1] == {f"public.{t}" for t in TABLES if t not in REFERENCE_TABLES}
+    assert listed[0].isdisjoint(listed[1])
+    assert listed[0] | listed[1] == {f"public.{table}" for table in TABLES}
+    # Each connector owns its own slot, publication and logical-server prefix.
+    for key in ("slot.name", "publication.name", "topic.prefix"):
+        assert reference[key] != transactions[key], key
+    for config in (reference, transactions):
+        assert config["plugin.name"] == "pgoutput"
+        assert config["publication.autocreate.mode"] == "disabled"
+        assert config["transforms"] == "reroute"
+        assert config["transforms.reroute.topic.replacement"] == "retailsync.cdc.$1"
+        assert "unwrap" not in config["transforms"]
+        assert config["tombstones.on.delete"] == "true"
 
 
 def test_every_table_has_avro_idempotent_hard_delete_sink() -> None:
@@ -128,7 +140,7 @@ def test_live_snapshot_mutation_delete_restart_and_duplicate_delivery() -> None:
 
         urllib.request.urlopen(
             urllib.request.Request(
-                "http://localhost:8083/connectors/retailsync-debezium-source/restart?includeTasks=true&onlyFailed=false",
+                "http://localhost:8083/connectors/retailsync-debezium-transactions/restart?includeTasks=true&onlyFailed=false",
                 method="POST",
             ),
             timeout=10,

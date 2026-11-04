@@ -44,7 +44,7 @@ tables, and every serving table are intentionally excluded.
 
 ## Recovery and ordering
 
-The named `retailsync_cdc_slot` and Connect offset topic preserve the WAL position across
+The named slots (`retailsync_ref_slot`, `retailsync_txn_slot`) and Connect offset topic preserve the WAL position across
 connector restarts. Compaction preserves the latest record or tombstone for every key.
 Cross-table order is not a contract. Sink retries tolerate short parent/child arrival races;
 applications and downstream consumers must converge by primary-key state rather than assume a

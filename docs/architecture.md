@@ -11,9 +11,15 @@ platform. The MVP baseline is local, self-managed Confluent Platform 7.6.1 plus 
 1.18. This choice reuses the repository's working Docker assets, requires no paid provisioning,
 and allows Kafka Connect to reach PostgreSQL directly.
 
-Confluent Cloud is not the default profile. The existing `run_flink_sql.py` demonstrates its
-REST API but uses a separate SQL model and requires paid resources, credentials, and network
-reachability. It must not be treated as interchangeable with local Apache Flink.
+Confluent Cloud is not the default profile. It is an explicit, opt-in profile described in
+[`docs/confluent-cloud-setup.md`](confluent-cloud-setup.md): self-managed Connect runs locally
+against the Cloud cluster and Schema Registry, and the Flink jobs run in Confluent Cloud for
+Apache Flink so that Stream Lineage can link them. Cloud Flink uses a different SQL dialect, so
+its jobs live in `confluent/flink-cloud/` next to the local Apache Flink 1.18 jobs in
+`confluent/flink/`. The two are not interchangeable files. The local lifecycle scripts still
+never call Confluent Cloud APIs; only `confluent/scripts/deploy_flink_cloud.py` does, and only
+when run explicitly. The Cloud profile needs paid resources, credentials, and network
+reachability.
 
 ```mermaid
 flowchart LR

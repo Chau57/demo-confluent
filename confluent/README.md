@@ -15,8 +15,11 @@ contracts are in [`docs/cdc-contracts.md`](../docs/cdc-contracts.md).
 4. Run `bash confluent/scripts/cdc_lifecycle.sh status` and
    `bash confluent/scripts/cdc_lifecycle.sh converge 60`.
 
-The source uses `retailsync_cdc_pub` and `retailsync_cdc_slot`. Kafka topic names are
-`retailsync.cdc.<table>`. The source retains the Debezium envelope; JDBC sinks unwrap it,
+Two Debezium connectors read the source so that rarely-changing tables are isolated from busy ones:
+`retailsync-debezium-reference` (`categories`, `products`, `stores`, `customers`; publication
+`retailsync_ref_pub`, slot `retailsync_ref_slot`) and `retailsync-debezium-transactions`
+(`inventory_*`, `sales_*`; publication `retailsync_txn_pub`, slot `retailsync_txn_slot`). Kafka topic names
+are `retailsync.cdc.<table>` for both. The sources retain the Debezium envelope; JDBC sinks unwrap it,
 upsert by the Avro record key, and turn tombstones into hard deletes. The inventory balance
 sink declares both `store_id` and `product_id` as its key.
 
@@ -27,6 +30,15 @@ bash confluent/scripts/cdc_lifecycle.sh cleanup
 bash confluent/scripts/cdc_lifecycle.sh cleanup --execute
 bash confluent/scripts/cdc_lifecycle.sh cleanup --execute --topics --confirm-topics=delete-retailsync-cdc-topics
 ```
+
+## Schema Registry contracts
+
+`python confluent/scripts/register_schemas.py register --dry-run` previews, and `register`
+applies, Avro schemas for all ten CDC topics (full Debezium envelope, structured keys) plus
+the heartbeat, Connect internal and smoke topics. `export` writes the same schemas to
+`confluent/schemas/`. Use `--replace-incompatible` only for empty topics: it deletes a subject
+whose existing schema is not BACKWARD compatible. Credentials come from the git-ignored
+`infrastructure/.env`.
 
 ## Tests
 

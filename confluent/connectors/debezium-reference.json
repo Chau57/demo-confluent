@@ -1,5 +1,5 @@
 {
-  "name": "retailsync-debezium-source",
+  "name": "retailsync-debezium-reference",
   "config": {
     "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
     "tasks.max": "1",
@@ -8,12 +8,12 @@
     "database.user": "debezium_user",
     "database.password": "${env:DEBEZIUM_PASS}",
     "database.dbname": "retail_source",
-    "topic.prefix": "retailsync",
+    "topic.prefix": "retailsync-ref",
     "plugin.name": "pgoutput",
-    "slot.name": "retailsync_cdc_slot",
-    "publication.name": "retailsync_cdc_pub",
+    "slot.name": "retailsync_ref_slot",
+    "publication.name": "retailsync_ref_pub",
     "publication.autocreate.mode": "disabled",
-    "table.include.list": "public.categories,public.products,public.stores,public.customers,public.inventory_balances,public.inventory_movements,public.sales_orders,public.sales_order_items,public.sales_returns,public.sales_return_items",
+    "table.include.list": "public.categories,public.products,public.stores,public.customers",
     "snapshot.mode": "initial",
     "key.converter": "io.confluent.connect.avro.AvroConverter",
     "value.converter": "io.confluent.connect.avro.AvroConverter",

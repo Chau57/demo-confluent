@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ConnectConfigRecord",
+  "description": "Kafka Connect config-storage record. Connector and task entries carry 'properties'; commit markers carry 'tasks'; target-state entries carry 'state'. Written by Connect's internal schemaless JsonConverter, so documentation only.",
+  "type": "object",
+  "properties": {
+    "properties": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "tasks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "state": {
+      "type": "string"
+    }
+  },
+  "required": [],
+  "additionalProperties": true
+}

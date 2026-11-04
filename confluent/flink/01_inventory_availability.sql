@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS cdc_inventory_balances (
     product_id STRING,
     quantity INT,
     version BIGINT,
-    updated_at TIMESTAMP_LTZ(3),
     PRIMARY KEY (store_id, product_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -46,14 +45,16 @@ CREATE TABLE IF NOT EXISTS inventory_availability_sink (
     quantity INT,
     status STRING,
     source_version BIGINT,
-    as_of TIMESTAMP_LTZ(3),
+    as_of TIMESTAMP(3),
     PRIMARY KEY (store_id, product_id) NOT ENFORCED
 ) WITH (
     'connector' = 'upsert-kafka',
     'topic' = 'inventory.availability',
     'properties.bootstrap.servers' = 'kafka:29092',
-    'key.format' = 'json',
-    'value.format' = 'json'
+    'key.format' = 'avro-confluent',
+    'key.avro-confluent.url' = 'http://schema-registry:8081',
+    'value.format' = 'avro-confluent',
+    'value.avro-confluent.url' = 'http://schema-registry:8081'
 );
 
 INSERT INTO inventory_availability_sink
@@ -67,7 +68,7 @@ SELECT
         ELSE 'IN_STOCK'
     END AS status,
     b.version AS source_version,
-    CURRENT_TIMESTAMP AS as_of
+    CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS as_of
 FROM cdc_inventory_balances AS b
 LEFT JOIN cdc_products AS p
     ON b.product_id = p.product_id;

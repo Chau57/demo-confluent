@@ -9,7 +9,8 @@ $requiredContainers = @(
     "retail-connect"
 )
 $requiredConnectors = @(
-    "retailsync-debezium-source",
+    "retailsync-debezium-reference",
+    "retailsync-debezium-transactions",
     "retailsync-jdbc-sink-categories",
     "retailsync-jdbc-sink-stores",
     "retailsync-jdbc-sink-customers",

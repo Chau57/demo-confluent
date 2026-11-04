@@ -1,0 +1,239 @@
+"""SPEC-005 validation suites.
+
+Fast suite (always runs): helper logic, runner contract, lifecycle-script safety, UI/API wiring.
+Live suite (opt-in): RETAILSYNC_E2E_LIVE=1 runs the real scenarios against the running stack.
+Disruptive live cases (connector restart, Flink recovery) additionally need
+RETAILSYNC_E2E_DISRUPTIVE=1. Live tests never assert latency envelopes (none are defined yet).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts import e2e_validation as e2e
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def source(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+# ── fast suite: runner helpers ───────────────────────────────────────────────
+
+@pytest.mark.parametrize("vnd,points", [(0, 0), (9999, 0), (10000, 1), (15000, 1), (150000, 15), (-5, 0)])
+def test_points_match_flink_floor_rule(vnd: int, points: int) -> None:
+    assert e2e.points_for(vnd) == points
+
+
+@pytest.mark.parametrize("points,tier", [(0, "BRONZE"), (499, "BRONZE"), (500, "SILVER"), (1499, "SILVER"), (1500, "GOLD")])
+def test_tier_boundaries_match_flink_sql(points: int, tier: str) -> None:
+    assert e2e.tier_for(points) == tier
+
+
+def test_missing_or_negative_intervals_are_not_measured() -> None:
+    assert e2e.elapsed_ms(None, 1.0) == e2e.NOT_MEASURED
+    assert e2e.elapsed_ms(1.0, None) == e2e.NOT_MEASURED
+    assert e2e.elapsed_ms(2.0, 1.0) == e2e.NOT_MEASURED
+    assert e2e.elapsed_ms(1.0, 1.25) == 250.0
+
+
+def test_summary_ignores_unmeasured_and_never_invents_numbers() -> None:
+    assert e2e.summarize([e2e.NOT_MEASURED, None]) == {
+        "samples": 0, "min": "not measured", "median": "not measured", "max": "not measured"}
+    stats = e2e.summarize([10.0, "not measured", 30.0])
+    assert (stats["samples"], stats["min"], stats["median"], stats["max"]) == (2, 10.0, 20.0, 30.0)
+
+
+def test_json_has_matches_exact_fields_only() -> None:
+    assert e2e.json_has(b'{"a": 1, "b": "x"}', a=1)
+    assert not e2e.json_has(b'{"a": 2}', a=1)
+    assert not e2e.json_has(b"not json", a=1)
+    assert not e2e.json_has(None, a=1)
+
+
+def test_wait_for_is_bounded_and_records_first_seen() -> None:
+    calls = {"n": 0}
+
+    def flaky() -> bool:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient")
+        return calls["n"] >= 3
+
+    seen = e2e.wait_for({"ok": flaky, "never": lambda: False}, timeout=0.3, poll=0.01)
+    assert seen["ok"] is not None and seen["never"] is None
+
+
+def test_scenario_status_requires_checks_and_reports_skips() -> None:
+    scn = e2e.Scenario("s", "c", 1.0)
+    assert scn.status == "FAILED"  # no evidence is not a pass
+    scn.check("a", True)
+    assert scn.status == "PASSED"
+    scn.check("b", False, "why")
+    assert scn.status == "FAILED"
+    skipped = e2e.Scenario("s", "c", 1.0, skipped="reason")
+    assert skipped.status == "SKIPPED"
+
+
+def test_report_traces_metrics_to_timestamps_and_counts_correctness() -> None:
+    passed = e2e.Scenario("p", "c", 5.0)
+    passed.check("x", True)
+    passed.observed["sale"] = {"source_commit": 1.0, "serving_visible": 1.5}
+    passed.metrics["sale"] = {"end_to_end_visibility_ms": e2e.elapsed_ms(1.0, 1.5), "flink_latency_ms": e2e.NOT_MEASURED}
+    failed = e2e.Scenario("f", "c", 5.0)
+    failed.check("y", False)
+    report = e2e.build_report("run", e2e.Config(), [passed, failed, e2e.Scenario("k", "c", 5.0, skipped="n/a")], 0.0)
+    assert report["metric_summary"]["end_to_end_visibility_ms"]["median"] == 500.0
+    assert report["metric_summary"]["flink_latency_ms"]["samples"] == 0
+    assert report["correctness"] == {
+        "scenarios_passed": 1, "scenarios_failed": 1, "scenarios_skipped": 1,
+        "checks_passed": 1, "checks_failed": 1}
+    assert "not a performance claim" in report["timeout_note"]
+    assert report["scenarios"][0]["observed"]["sale"]["source_commit"] == 1.0
+    json.dumps(report)  # evidence must be serialisable
+
+
+def test_runner_has_the_four_required_scenarios_and_resilience_cases() -> None:
+    assert e2e.DEFAULT_SCENARIOS == ["completed_sale", "low_stock_transition", "loyalty_award", "partial_return"]
+    for name in ("duplicate_events", "concurrent_sale", "connector_restart", "flink_recovery", "throughput_burst"):
+        assert name in e2e.SCENARIOS
+    assert e2e.DISRUPTIVE == {"connector_restart", "flink_recovery"}
+
+
+def test_runner_refuses_disruptive_scenarios_without_flag() -> None:
+    with pytest.raises(SystemExit):
+        e2e.main(["--scenarios", "connector_restart", "--evidence-dir", str(ROOT / ".pytest_cache" / "e2e")])
+
+
+def test_runner_reports_unreachable_stack_without_running_scenarios(monkeypatch: pytest.MonkeyPatch, capsys, tmp_path) -> None:
+    monkeypatch.setenv("RETAILSYNC_API_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("RETAILSYNC_E2E_SOURCE_DB_URL", "postgresql://u:p@127.0.0.1:9/db")
+    monkeypatch.setenv("RETAILSYNC_E2E_TARGET_DB_URL", "postgresql://u:p@127.0.0.1:9/db")
+    assert e2e.main(["--evidence-dir", str(tmp_path)]) == 2
+    assert "Preflight failed" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())  # no fabricated evidence
+
+
+def test_runner_contains_no_hardcoded_latency_envelopes_or_synthetic_results() -> None:
+    text = source("scripts/e2e_validation.py")
+    assert not re.search(r"assert[^\n]*_ms\s*[<>]=?\s*\d", text)
+    assert "random" not in text and "sleep(" in text  # polling only, no simulated results
+    assert text.count("not measured") >= 1
+
+
+def test_connectors_and_serving_sinks_are_idempotent_for_duplicate_delivery() -> None:
+    for name in ("serving-sink-inventory-availability", "serving-sink-customer-loyalty", "serving-sink-low-stock-alerts"):
+        cfg = json.loads(source(f"confluent/connectors/{name}.json"))["config"]
+        assert cfg["insert.mode"] == "upsert", name
+        assert cfg["auto.create"] == "false"
+
+
+# ── fast suite: lifecycle safety ─────────────────────────────────────────────
+
+def test_demo_script_exposes_full_lifecycle_and_delegates_to_safe_scripts() -> None:
+    demo = source("scripts/demo.sh")
+    for command in ("provision)", "deploy)", "seed)", "run)", "inspect)", "cleanup)"):
+        assert command in demo
+    assert "infrastructure/scripts/destroy.sh" in demo or '"${INFRA}/destroy.sh"' in demo
+    assert "--execute" in demo  # documented as opt-in only
+    assert not re.search(r"docker\s+(rm|volume rm|system prune|compose down)", demo)
+    assert "retailsync" in demo and "Remaining RetailSync resources" in demo
+
+
+def test_provision_and_deploy_are_idempotent_by_construction() -> None:
+    provision = source("infrastructure/scripts/provision.sh")
+    assert "--if-not-exists" in provision and "up -d" in provision
+    connectors = source("confluent/scripts/register_connectors.sh")
+    assert "-X PUT" in connectors and "/config" in connectors  # PUT /config creates or updates
+    flink = source("confluent/scripts/deploy_flink_jobs.sh")
+    assert "--if-not-exists" in flink
+    for ddl in ("01_inventory_availability", "02_low_stock_alerts", "03_customer_loyalty"):
+        assert "CREATE TABLE IF NOT EXISTS" in source(f"confluent/flink/{ddl}.sql")
+
+
+def test_cleanup_defaults_to_dry_run_and_gates_volume_deletion() -> None:
+    destroy = source("infrastructure/scripts/destroy.sh")
+    assert "EXECUTE=false" in destroy
+    assert "Dry run only" in destroy
+    assert "delete-retailsync-volumes" in destroy
+    assert "Cleanup incomplete; project containers remain" in destroy
+    assert "No cloud, non-Compose, or unrelated resources" in destroy
+    assert "docker system prune" not in destroy and "docker rm" not in destroy
+
+
+def test_cleanup_dry_run_changes_nothing_when_docker_is_available() -> None:
+    bash = subprocess.run(["bash", "-c", "command -v docker"], capture_output=True, text=True)
+    if bash.returncode:
+        pytest.skip("bash with docker is not available")
+    before = subprocess.run(["docker", "ps", "-aq"], capture_output=True, text=True).stdout
+    result = subprocess.run(["bash", "infrastructure/scripts/destroy.sh", "--dry-run"], cwd=ROOT,
+                            capture_output=True, text=True, timeout=60)
+    after = subprocess.run(["docker", "ps", "-aq"], capture_output=True, text=True).stdout
+    assert result.returncode == 0 and "Dry run only" in result.stdout
+    assert before == after
+
+
+# ── fast suite: UI/API uses real backend data ────────────────────────────────
+
+def test_ui_reads_real_backend_endpoints_and_has_no_mock_data() -> None:
+    ui = source("frontend/src/main.tsx")
+    assert "fetch(`/api${path}`" in ui
+    for endpoint in ('"/products"', '"/stores"', '"/customers"', "/inventory?store_id", '"/orders"', "/loyalty"):
+        assert endpoint in ui
+    assert not re.search(r"Math\.random|faker|mockData|MOCK_|setTimeout\(", ui)
+
+
+def test_backend_serving_reads_come_from_serving_db_not_streaming_clients() -> None:
+    serving = source("backend/routers/serving.py")
+    assert "get_serving_db" in serving and "kafka" not in serving.lower()
+    compose = source("docker-compose.yml")
+    backend = compose.split("  backend:", 1)[1].split("\nvolumes:", 1)[0]
+    assert "SERVING_DB_URL" in backend
+    depends = backend.split("    depends_on:", 1)[1].split("    volumes:", 1)[0]
+    assert "postgres-confluent-target" not in depends  # writes never wait on the replica
+
+
+# ── live suite (real services) ───────────────────────────────────────────────
+
+LIVE = os.getenv("RETAILSYNC_E2E_LIVE") == "1"
+DISRUPTIVE_LIVE = LIVE and os.getenv("RETAILSYNC_E2E_DISRUPTIVE") == "1"
+
+
+def run_live(names: list[str], tmp_path: Path, *extra: str) -> dict:
+    code = e2e.main(["--scenarios", ",".join(names), "--evidence-dir", str(tmp_path), *extra])
+    files = sorted(tmp_path.glob("e2e-*.json"))
+    assert files, f"runner produced no evidence (exit {code}); preflight failed?"
+    report = json.loads(files[-1].read_text(encoding="utf-8"))
+    failed = [(s["name"], [c for c in s["checks"] if not c["passed"]]) for s in report["scenarios"] if s["status"] == "FAILED"]
+    assert code == 0 and not failed, failed
+    return report
+
+
+@pytest.mark.skipif(not LIVE, reason="set RETAILSYNC_E2E_LIVE=1 with the full stack running")
+def test_live_four_demo_scenarios_pass_with_traceable_metrics(tmp_path: Path) -> None:
+    report = run_live(e2e.DEFAULT_SCENARIOS, tmp_path)
+    assert report["correctness"]["scenarios_passed"] == 4
+    for scenario in report["scenarios"]:
+        for label, group in scenario["metrics"].items():
+            for metric, value in group.items():
+                if isinstance(value, (int, float)):
+                    ts = scenario["observed"][label]
+                    assert any(isinstance(v, (int, float)) for v in ts.values()), (scenario["name"], label, metric)
+
+
+@pytest.mark.skipif(not LIVE, reason="set RETAILSYNC_E2E_LIVE=1 with the full stack running")
+def test_live_concurrent_sale_and_duplicate_events_preserve_results(tmp_path: Path) -> None:
+    report = run_live(["concurrent_sale", "duplicate_events"], tmp_path)
+    assert report["correctness"]["scenarios_failed"] == 0
+
+
+@pytest.mark.skipif(not DISRUPTIVE_LIVE, reason="set RETAILSYNC_E2E_LIVE=1 and RETAILSYNC_E2E_DISRUPTIVE=1")
+def test_live_connector_restart_and_flink_recovery_preserve_results(tmp_path: Path) -> None:
+    report = run_live(["connector_restart", "flink_recovery"], tmp_path, "--allow-disruptive")
+    assert report["correctness"]["scenarios_passed"] == 2

@@ -1,0 +1,20 @@
+{
+  "type": "record",
+  "name": "Key",
+  "namespace": "retailsync.cdc.categories",
+  "fields": [
+    {
+      "name": "category_id",
+      "type": {
+        "type": "string",
+        "connect.version": 1,
+        "connect.name": "io.debezium.data.Uuid"
+      }
+    },
+    {
+      "name": "__dbz__physicalTableIdentifier",
+      "type": "string"
+    }
+  ],
+  "connect.name": "retailsync.cdc.categories.Key"
+}

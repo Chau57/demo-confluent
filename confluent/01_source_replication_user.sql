@@ -6,8 +6,10 @@
 --      -v ON_ERROR_STOP=1 -v debezium_pass="$DEBEZIUM_PASS" \
 --      < confluent/01_source_replication_user.sql
 --
---  Debezium PostgreSQL Connector reads WAL via the `pgoutput` plugin
---  using publication `retailsync_cdc_pub` and slot `retailsync_cdc_slot`.
+--  Debezium PostgreSQL Connector reads WAL via the `pgoutput` plugin. Two connectors
+--  share the allowlist so rarely-changing reference tables are separate from busy ones:
+--    retailsync-debezium-reference    publication retailsync_ref_pub / slot retailsync_ref_slot
+--    retailsync-debezium-transactions publication retailsync_txn_pub / slot retailsync_txn_slot
 -- =============================================================
 
 \if :{?debezium_pass}
@@ -38,20 +40,35 @@ GRANT SELECT ON TABLE
   public.sales_return_items
 TO debezium_user;
 
--- Publication: created here by the table owner so debezium_user needs no CREATE
+-- Publications: created here by the table owner so debezium_user needs no CREATE
 -- privilege (Debezium runs with publication.autocreate.mode=disabled). Idempotent.
-SELECT 'CREATE PUBLICATION retailsync_cdc_pub FOR TABLE public.categories, public.products, public.stores, public.customers, public.inventory_balances, public.inventory_movements, public.sales_orders, public.sales_order_items, public.sales_returns, public.sales_return_items'
- WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_cdc_pub') \gexec
+SELECT 'CREATE PUBLICATION retailsync_ref_pub FOR TABLE public.categories, public.products, public.stores, public.customers'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_ref_pub') \gexec
+SELECT 'CREATE PUBLICATION retailsync_txn_pub FOR TABLE public.inventory_balances, public.inventory_movements, public.sales_orders, public.sales_order_items, public.sales_returns, public.sales_return_items'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_txn_pub') \gexec
 
--- Keep an existing publication current after upgrading an already-initialized lab.
-ALTER PUBLICATION retailsync_cdc_pub SET TABLE
+-- Keep existing publications current after upgrading an already-initialized lab.
+ALTER PUBLICATION retailsync_ref_pub SET TABLE
   public.categories,
   public.products,
   public.stores,
-  public.customers,
+  public.customers;
+ALTER PUBLICATION retailsync_txn_pub SET TABLE
   public.inventory_balances,
   public.inventory_movements,
   public.sales_orders,
   public.sales_order_items,
   public.sales_returns,
   public.sales_return_items;
+
+-- The single-connector publication from earlier versions is no longer used.
+DROP PUBLICATION IF EXISTS retailsync_cdc_pub;
+
+-- Flink's debezium-avro-confluent format needs the full "before" image on UPDATE events
+-- (it fails with "The before field of UPDATE message is null" under the default identity).
+-- Only the tables Flink reads are changed. Idempotent.
+ALTER TABLE public.inventory_balances REPLICA IDENTITY FULL;
+ALTER TABLE public.products           REPLICA IDENTITY FULL;
+ALTER TABLE public.sales_orders       REPLICA IDENTITY FULL;
+ALTER TABLE public.sales_returns      REPLICA IDENTITY FULL;
+

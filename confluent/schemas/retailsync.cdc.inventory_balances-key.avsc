@@ -1,0 +1,28 @@
+{
+  "type": "record",
+  "name": "Key",
+  "namespace": "retailsync.cdc.inventory_balances",
+  "fields": [
+    {
+      "name": "store_id",
+      "type": {
+        "type": "string",
+        "connect.version": 1,
+        "connect.name": "io.debezium.data.Uuid"
+      }
+    },
+    {
+      "name": "product_id",
+      "type": {
+        "type": "string",
+        "connect.version": 1,
+        "connect.name": "io.debezium.data.Uuid"
+      }
+    },
+    {
+      "name": "__dbz__physicalTableIdentifier",
+      "type": "string"
+    }
+  ],
+  "connect.name": "retailsync.cdc.inventory_balances.Key"
+}

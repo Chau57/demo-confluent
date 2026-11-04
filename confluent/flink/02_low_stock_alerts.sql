@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS cdc_inventory_balances_alerts (
     product_id STRING,
     quantity INT,
     version BIGINT,
-    updated_at TIMESTAMP_LTZ(3),
     PRIMARY KEY (store_id, product_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -47,12 +46,16 @@ CREATE TABLE IF NOT EXISTS low_stock_alerts_sink (
     new_status STRING,
     quantity INT,
     low_stock_threshold INT,
-    alert_time TIMESTAMP_LTZ(3)
+    alert_time TIMESTAMP(3),
+    PRIMARY KEY (alert_id) NOT ENFORCED
 ) WITH (
-    'connector' = 'kafka',
+    'connector' = 'upsert-kafka',
     'topic' = 'inventory.low_stock_alerts',
     'properties.bootstrap.servers' = 'kafka:29092',
-    'format' = 'json'
+    'key.format' = 'avro-confluent',
+    'key.avro-confluent.url' = 'http://schema-registry:8081',
+    'value.format' = 'avro-confluent',
+    'value.avro-confluent.url' = 'http://schema-registry:8081'
 );
 
 INSERT INTO low_stock_alerts_sink
@@ -67,7 +70,7 @@ SELECT
     END AS new_status,
     b.quantity,
     COALESCE(p.low_stock_threshold, 10) AS low_stock_threshold,
-    CURRENT_TIMESTAMP AS alert_time
+    CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS alert_time
 FROM cdc_inventory_balances_alerts AS b
 JOIN cdc_products_alerts AS p
     ON b.product_id = p.product_id

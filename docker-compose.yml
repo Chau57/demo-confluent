@@ -109,6 +109,8 @@ services:
     container_name: retail-backend
     environment:
       SOURCE_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-source:5432/retail_source
+      # Derived reads only; no depends_on, so the write path never waits on the replica.
+      SERVING_DB_URL: postgresql+asyncpg://retail_user:retail_pass@postgres-confluent-target:5432/retail_confluent_target
     ports:
       - "8000:8000"
     depends_on:

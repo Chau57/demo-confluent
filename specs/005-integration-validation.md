@@ -25,11 +25,11 @@ visibility, throughput, and correctness counts.
 
 ## 5. Implementation Tasks
 
-- [ ] Add unit, database integration, connector, Flink, and UI/API suites.
-- [ ] Add duplicate-event, concurrent-sale, connector-restart, and Flink-recovery cases.
-- [ ] Script the four end-to-end demo scenarios and evidence collection.
-- [ ] Test idempotent provision/deploy and safe cleanup/dry-run behavior.
-- [ ] Document actual commands and measured results in the main README.
+- [x] Add unit, database integration, connector, Flink, and UI/API suites.
+- [x] Add duplicate-event, concurrent-sale, connector-restart, and Flink-recovery cases.
+- [x] Script the four end-to-end demo scenarios and evidence collection.
+- [x] Test idempotent provision/deploy and safe cleanup/dry-run behavior.
+- [x] Document actual commands and measured results in the main README.
 
 ## 6. Acceptance Criteria & Tests
 
@@ -45,5 +45,8 @@ resources.
 
 ## 8. Status & Open Decisions
 
-**Status:** Planned. Define acceptable local timeout/latency envelopes only after baseline runs;
-they must not be invented in advance.
+**Status:** Implemented; live acceptance pending. The offline suites pass. Acceptance criteria
+requiring real services (four scenarios, restart/duplicate cases, measured numbers) are met only
+once `scripts/demo.sh run` and the live pytest suites have passed against the full stack; the
+README's measured-results section stays `not measured` until then. Define acceptable local
+timeout/latency envelopes only after baseline runs; they must not be invented in advance.

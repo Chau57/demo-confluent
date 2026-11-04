@@ -44,7 +44,8 @@ register_connector() {
 }
 
 files=(
-  debezium-source.json
+  debezium-reference.json
+  debezium-transactions.json
   jdbc-sink-categories.json
   jdbc-sink-stores.json
   jdbc-sink-customers.json
@@ -64,7 +65,7 @@ for file in "${files[@]}"; do
 done
 
 obsolete=(
-  retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores
+  retailsync-debezium-source retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores
   retail-jdbc-sink-balances retail-jdbc-sink-movements
   retail-route-sink-customers retail-route-sink-sales
   retail-route-sink-shipments retail-route-sink-sensors retail-transform-sink-inventory
