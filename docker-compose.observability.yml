@@ -1,0 +1,115 @@
+# Overlay: Prometheus + Grafana monitoring for the Confluent pipeline.
+#
+# What it collects
+#   - Confluent Cloud Metrics API (/export): Kafka cluster + Flink compute pool metrics
+#   - Kafka Connect worker JMX (Prometheus JMX exporter agent on connect:9404)
+#
+# Usage (cloud mode, same file set as docker-compose.cloud.yml plus this overlay):
+#   .\observability\scripts\get_jmx_agent.ps1          # once: downloads the JMX exporter agent
+#   docker compose --env-file infrastructure/.env `
+#     -f docker-compose.yml -f docker-compose.confluent.yml -f docker-compose.cloud.yml `
+#     -f docker-compose.observability.yml `
+#     up -d connect postgres-source postgres-confluent-target prometheus grafana
+#
+# Required in infrastructure/.env (git-ignored, never commit):
+#   CONFLUENT_CLUSTER_NAME             Kafka cluster id (lkc-...)
+#   CONFLUENT_FLINK_COMPUTE_POOL_ID    Flink compute pool id (lfcp-...)
+#   CONFLUENT_METRICS_API_KEY/SECRET   Cloud API key with the MetricsViewer role
+#                                      (NOT the Kafka cluster key)
+#   GRAFANA_ADMIN_PASSWORD
+# See docs/observability.md.
+services:
+  connect:
+    environment:
+      KAFKA_OPTS: "-javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9404:/opt/jmx/connect.yml"
+    volumes:
+      - ./observability/jmx:/opt/jmx:ro
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: retail-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    configs:
+      - source: prometheus_config
+        target: /etc/prometheus/prometheus.yml
+    secrets:
+      - ccloud_metrics_key
+      - ccloud_metrics_secret
+    volumes:
+      - prometheus_data:/prometheus
+    networks:
+      - retail-net
+
+  grafana:
+    image: grafana/grafana:13.3.1
+    container_name: retail-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - retail-net
+
+configs:
+  prometheus_config:
+    content: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+      scrape_configs:
+        - job_name: prometheus
+          static_configs:
+            - targets: ["localhost:9090"]
+
+        # Kafka Connect worker (Debezium source + JDBC sinks) via JMX exporter agent.
+        - job_name: connect-jmx
+          static_configs:
+            - targets: ["connect:9404"]
+
+        # Confluent Cloud Metrics API export endpoint. The API reports one-minute
+        # data points, so a 1m interval is the useful maximum rate.
+        - job_name: confluent-cloud
+          scrape_interval: 1m
+          scrape_timeout: 50s
+          scheme: https
+          metrics_path: /v2/metrics/cloud/export
+          basic_auth:
+            username_file: /run/secrets/ccloud_metrics_key
+            password_file: /run/secrets/ccloud_metrics_secret
+          params:
+            resource.kafka.id: ["${CONFLUENT_CLUSTER_NAME:?set CONFLUENT_CLUSTER_NAME}"]
+            resource.compute_pool.id: ["${CONFLUENT_FLINK_COMPUTE_POOL_ID:?set CONFLUENT_FLINK_COMPUTE_POOL_ID}"]
+          static_configs:
+            - targets: ["api.telemetry.confluent.cloud"]
+
+secrets:
+  ccloud_metrics_key:
+    environment: CONFLUENT_METRICS_API_KEY
+  ccloud_metrics_secret:
+    environment: CONFLUENT_METRICS_API_SECRET
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  retail-net:
+    name: retail-net

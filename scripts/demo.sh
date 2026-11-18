@@ -7,7 +7,17 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 INFRA="${ROOT_DIR}/infrastructure/scripts"
-PYTHON="${PYTHON:-python}"
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -x "${ROOT_DIR}/.venv/bin/python" ]]; then
+    PYTHON="${ROOT_DIR}/.venv/bin/python"
+  elif command -v python3 >/dev/null 2>&1; then
+    PYTHON="python3"
+  elif command -v python >/dev/null 2>&1; then
+    PYTHON="python"
+  elif [[ -x "${ROOT_DIR}/.venv/Scripts/python.exe" ]]; then
+    PYTHON="${ROOT_DIR}/.venv/Scripts/python.exe"
+  fi
+fi
 
 usage() {
   cat >&2 <<'EOF'

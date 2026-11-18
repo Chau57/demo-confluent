@@ -9,11 +9,11 @@ them. No secrets are stored here. Credentials live in git-ignored `.env` files.
 |---|---|
 | Organization | IBM (`8fc72d27-0633-4897-a93a-65ef5daad619`) |
 | Environment | `env-rgnp6k` (`inventory`, Stream Governance Essentials) |
-| Kafka cluster | `lkc-w7km79g` (`retailsync`, Basic, single-zone, AWS `us-east-1`) |
+| Kafka cluster | `lkc-j577z02` (`retailsync`, Basic, single-zone, AWS `us-east-1`) |
 | Bootstrap | `pkc-oxqxx9.us-east-1.aws.confluent.cloud:9092` (`SASL_SSL`, `PLAIN`) |
 | Schema Registry | `lsrc-57ynxvg`, `https://psrc-z6mnmyr.us-east-1.aws.confluent.cloud`, `BACKWARD` |
-| Flink compute pool | `lfcp-dozxo27` (`retailsync-pool`, max 5 CFU) |
-| Flink statements | `retailsync-inventory-availability`, `retailsync-low-stock-alerts`, `retailsync-customer-loyalty` |
+| Flink compute pool | `lfcp-226650q` (`retailsync-pool`, max 5 CFU) |
+| Flink statements | `retailsync-inventory-availability`, `retailsync-low-stock-alerts`, `retailsync-customer-loyalty`, `retailsync-replenishment-requests` |
 
 Confluent Cloud rejects topics whose replication factor is not 3.
 
@@ -22,7 +22,7 @@ Confluent Cloud rejects topics whose replication factor is not 3.
 | Purpose | Resource | Stored in |
 |---|---|---|
 | Flink REST (`run_flink_sql.py`) | `flink-region` aws.us-east-1 | `.env` (`FLINK_API_KEY`, `FLINK_API_SECRET`) |
-| Kafka clients and Connect | `lkc-w7km79g` | `infrastructure/.env` (`KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`) |
+| Kafka clients and Connect | `lkc-j577z02` | `infrastructure/.env` (`KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`) |
 | Schema Registry | `lsrc-57ynxvg` | `infrastructure/.env` (`SCHEMA_REGISTRY_API_KEY`, `SCHEMA_REGISTRY_API_SECRET`) |
 
 List with `confluent api-key list`. A secret is shown only once, at creation.
@@ -44,7 +44,7 @@ CDC topics (1 partition, `cleanup.policy=compact`, RF 3), one per replicated tab
 in [`cdc-contracts.md`](cdc-contracts.md):
 
 `retailsync.cdc.` + `categories`, `products`, `stores`, `customers`, `inventory_balances`,
-`restocks`, `sales_orders`, `sales_order_items`, `sales_returns`,
+`restocks`, `stock_transfers`, `sales_orders`, `sales_order_items`, `sales_returns`,
 `sales_return_items`.
 
 Connect internal topics (compacted, RF 3): `retailsync.connect-configs` (1 partition),
@@ -64,8 +64,10 @@ foreach ($t in "__debezium-heartbeat.retailsync-ref", "__debezium-heartbeat.reta
 `__debezium-heartbeat.retailsync` (from the former single connector) is no longer used.
 
 Flink output topics (created by the Cloud Flink tables in `confluent/flink-cloud/`):
-`inventory.availability` (6 partitions), `inventory.low_stock_alerts` and `customer.loyalty_scores`
-(1 partition each), all with replication factor 3. The leftover `inventory.transactions` topic from
+`inventory.availability` (6 partitions), `inventory.low_stock_alerts`, `customer.loyalty_scores` and
+`replenishment.requests` (1 partition each), all with replication factor 3. Do not pre-create
+`replenishment.requests`: the catalog would infer an append table and the upsert `CREATE TABLE IF NOT EXISTS`
+would do nothing. The leftover `inventory.transactions` topic from
 the earlier `run_flink_sql.py` demo has been deleted.
 
 Smoke-test topic: `retailsync.python-smoke`.
@@ -100,16 +102,68 @@ so the local workflow is unchanged.
 These are self-managed connectors running in local Docker, so they do not appear in the
 Confluent Cloud "Connectors" page. Check them with `http://localhost:8083/connectors?expand=status`.
 
-Status: verified end to end. All 15 connectors are RUNNING against `lkc-w7km79g`, and the seeded
+Status: verified end to end. All 16 connectors are RUNNING against `lkc-j577z02`, and the seeded
 rows (5 categories, 3 stores, 200 products, 100 customers, 600 balances) reach both the Cloud
 topics and the target database. The pre-registered Schema Registry contracts match the schemas
 Debezium registers (`register_schemas.py` was aligned to them, including `connect.default`
 values for columns with function defaults such as `gen_random_uuid()` and `now()`).
 
+### Network path: how local Postgres reaches Confluent Cloud
+
+Postgres never connects to Confluent Cloud. The `connect` container (Kafka Connect) sits between
+them. It reads Postgres over the Docker network and opens every connection to the cloud itself, so
+Confluent Cloud never needs to reach back into your machine.
+
+```mermaid
+flowchart LR
+  subgraph Docker[Local machine - Docker network]
+    PG[("retail-source-db:5432<br/>wal_level=logical")]
+    CN["connect container<br/>Debezium + JDBC sinks"]
+    PGT[("retail-confluent-target-db:5432")]
+  end
+  subgraph CC[Confluent Cloud]
+    K["Kafka cluster<br/>:9092 SASL_SSL"]
+    SR["Schema Registry<br/>:443 HTTPS"]
+  end
+  CN -->|"1. read WAL (replication slot)"| PG
+  CN ==>|"2. outbound produce"| K
+  CN ==>|"2. outbound schema calls"| SR
+  K ==>|"3. sinks consume"| CN
+  CN -->|"4. JDBC upsert"| PGT
+```
+
+| Hop | Direction | Transport and credentials |
+|---|---|---|
+| Postgres source to Connect | Inside the Docker network | `database.hostname=retail-source-db`, user `debezium_user` (`DEBEZIUM_PASS`), `pgoutput` plugin, publication `retailsync_txn_pub` or `retailsync_ref_pub`, one replication slot per connector |
+| Connect to Kafka | Outbound from Docker | `SASL_SSL` and `PLAIN`, cluster API key from `infrastructure/.env` (`KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD`), port 9092 |
+| Connect to Schema Registry | Outbound from Docker | HTTPS with basic auth, Schema Registry API key, port 443 |
+| Connect to target Postgres | Inside the Docker network | JDBC, user `cdc_confluent_writer` (`CDC_CONFLUENT_WRITER_PASS`) |
+
+Consequences:
+
+- The source database needs no public address, tunnel or inbound firewall rule. Only outbound
+  access to ports 9092 and 443 is required.
+- The source needs `wal_level=logical` and enough `max_replication_slots` and `max_wal_senders`
+  (set in `docker-compose.yml`). If Connect is stopped, the replication slots stay and Postgres
+  keeps WAL for them, so drop the slots or restart Connect rather than leaving them idle.
+- Sink connectors pull data back from the cloud through the same `connect` container and write to
+  the target database with ordinary JDBC.
+- Fully managed connectors change this picture. They run inside Confluent Cloud, so the databases
+  must then be reachable from the internet (see "Fully managed connectors" below).
+
+Check the path from the host:
+
+```powershell
+curl http://localhost:8083/connectors?expand=status
+docker exec retail-source-db psql -U retail_user -d retail_source -c "select slot_name, active from pg_replication_slots;"
+```
+
+Expect `retailsync_ref_slot` and `retailsync_txn_slot` with `active = t`.
+
 ### Flink jobs on Confluent Cloud
 
-In the Cloud profile the three Flink jobs run in Confluent Cloud for Apache Flink (compute pool
-`lfcp-dozxo27`) instead of the local Flink containers. Cloud links a Flink statement to its input
+In the Cloud profile the four Flink jobs run in Confluent Cloud for Apache Flink (compute pool
+`lfcp-226650q`) instead of the local Flink containers. Cloud links a Flink statement to its input
 and output topics, so Stream Lineage shows one connected graph from the CDC topics through the
 Flink statements to the serving topics. Kafka clients on your machine (Debezium, the sinks) are
 not linked that way.
@@ -128,7 +182,7 @@ dialects differ, so the two are separate files:
 ```powershell
 python confluent/scripts/deploy_flink_cloud.py deploy --recreate-tables   # first run, or after a schema change
 python confluent/scripts/deploy_flink_cloud.py status
-python confluent/scripts/deploy_flink_cloud.py delete                     # stop the three statements
+python confluent/scripts/deploy_flink_cloud.py delete                     # stop the four statements
 ```
 
 The script uses `FlinkStatementsClient` from `run_flink_sql.py` and the root `.env` Flink
@@ -137,10 +191,10 @@ credentials. It is an explicit Cloud profile command. The local lifecycle script
 
 Notes:
 
-- The statements are named `retailsync-inventory-availability`, `retailsync-low-stock-alerts` and
-  `retailsync-customer-loyalty`. The earlier `inventory-availability-pipeline` statement was set
+- The statements are named `retailsync-inventory-availability`, `retailsync-low-stock-alerts`,
+  `retailsync-customer-loyalty` and `retailsync-replenishment-requests`. The earlier `inventory-availability-pipeline` statement was set
   to stopped and is no longer used (`inventory.transactions` is not part of the retail design).
-- `--recreate-tables` drops the three output tables, which also deletes their topics. Use it when
+- `--recreate-tables` drops the four output tables, which also deletes their topics. Use it when
   an output table definition changes, because an `INSERT` cannot change an existing table.
 - The sinks read the new output topics with `AvroConverter`. The upsert sink for
   `inventory.low_stock_alerts` is keyed by `alert_id`, so `serving-sink-low-stock-alerts.json`
@@ -150,7 +204,9 @@ Notes:
   Flink works without it, but changing it back would break the local profile.
 - Cloud Flink is billed by CFU while a statement runs. `deploy_flink_cloud.py delete` stops it.
 
-Status: verified end to end. The three statements are RUNNING and All 15 connectors are RUNNING.
+Status: verified end to end. The four statements are RUNNING and all 16 connectors are RUNNING.
+`replenishment.requests` is an upsert topic keyed by (store, product): when a store is restocked the key
+is retracted with a tombstone.
 After the seed data and a few test changes (stock updates, one completed order with a return),
 the target database holds 600 `inventory_availability` rows, the low-stock alerts and the
 loyalty account. A later stock update flowed through source, Debezium, Cloud Flink and the
@@ -161,7 +217,7 @@ serving sink into the target within about a minute.
 Stream Lineage draws connector nodes only for connectors that run inside Confluent Cloud. The
 self-managed Docker workers above show up only as anonymous clients. To get the same graph as the
 "Pipeline overview" in [`data-lineage.md`](data-lineage.md) (source connector → `retailsync.cdc.*` →
-three Flink statements → serving topics → sink connectors), deploy the 15 connectors as managed
+four Flink statements → serving topics → sink connectors), deploy the 16 connectors as managed
 connectors:
 
 ```powershell
@@ -187,12 +243,12 @@ Requirements and consequences:
   and the `retailsync_ref_pub` and `retailsync_txn_pub` publications on the source stay as they are.
 - Managed sinks have no `ExtractNewRecordState`, so the source runs with `after.state.only=true`
   and the CDC topics carry flat rows instead of the Debezium envelope. The registered subjects
-  (`confluent/schemas/retailsync.cdc.*`) and the three Cloud Flink statements, which read the
+  (`confluent/schemas/retailsync.cdc.*`) and the four Cloud Flink statements, which read the
   topics as Debezium changelogs, must be recreated for flat rows: run `deploy_flink_cloud.py
   deploy --recreate-tables` after the source has produced to fresh topics, and check each table's
   `changelog.mode` (`SHOW CREATE TABLE`).
 - Stop the self-managed workers before deploying: both would use the replication slots\r\n  `retailsync_ref_slot` and `retailsync_txn_slot` and the same sink table keys.
-- Open **Stream Lineage** in the Cloud Console for cluster `lkc-w7km79g`. PostgreSQL and the API
+- Open **Stream Lineage** in the Cloud Console for cluster `lkc-j577z02`. PostgreSQL and the API
   are outside Kafka, so they are not drawn; the Mermaid diagram remains the end-to-end view.
 
 Not yet verified against a live cluster: the connectors need reachable databases.
@@ -211,8 +267,8 @@ The cluster, the compute pool and the running Flink statements are billed while 
 ```powershell
 python confluent/scripts/deploy_flink_cloud.py delete
 confluent flink statement delete inventory-availability-pipeline --cloud aws --region us-east-1 --environment env-rgnp6k
-confluent flink compute-pool delete lfcp-dozxo27 --environment env-rgnp6k
-confluent kafka cluster delete lkc-w7km79g --environment env-rgnp6k
+confluent flink compute-pool delete lfcp-226650q --environment env-rgnp6k
+confluent kafka cluster delete lkc-j577z02 --environment env-rgnp6k
 ```
 
 Delete unused API keys with `confluent api-key delete <key>`.

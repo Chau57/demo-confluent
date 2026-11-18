@@ -1,0 +1,154 @@
+{
+  "run_id": "e2e-20261105T173519Z-5adc6f",
+  "started_at": "2026-11-05T17:35:19.570772+00:00",
+  "poll_interval_s": 0.25,
+  "timeout_bound_s": 120.0,
+  "timeout_note": "Safety bound for polling only; not a performance claim or acceptance envelope.",
+  "clock_note": "Source timestamps come from the backend; observer timestamps from this host. Negative intervals are reported as 'not measured'.",
+  "scenarios": [
+    {
+      "name": "completed_sale",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261105T173519Z-5adc6f:completed_sale",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0001",
+        "sale_quantity": 1,
+        "before": {
+          "quantity": 180,
+          "version": 6
+        }
+      },
+      "expected": {
+        "source": {
+          "quantity": 179,
+          "version": 7
+        },
+        "replica": {
+          "quantity": 179,
+          "version": 7
+        },
+        "serving": {
+          "quantity": 179,
+          "version": 7,
+          "source_version": 7
+        }
+      },
+      "observed": {},
+      "metrics": {},
+      "checks": [
+        {
+          "name": "unexpected_error",
+          "passed": false,
+          "detail": "ScenarioError: complete order -> 500 Internal Server Error"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "name": "low_stock_transition",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261105T173519Z-5adc6f:low_stock_transition",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0002",
+        "low_stock_threshold": 12
+      },
+      "expected": {},
+      "observed": {},
+      "metrics": {},
+      "checks": [
+        {
+          "name": "unexpected_error",
+          "passed": false,
+          "detail": "ScenarioError: restock -> 500 Internal Server Error"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "name": "loyalty_award",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261105T173519Z-5adc6f:loyalty_award",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0004",
+        "customer": "customer001@retailsync.local",
+        "quantity": 2,
+        "baseline_points": 203
+      },
+      "expected": {
+        "order_total_vnd": 90000,
+        "points_awarded": 9,
+        "total_points": 212,
+        "tier": "BRONZE"
+      },
+      "observed": {},
+      "metrics": {},
+      "checks": [
+        {
+          "name": "unexpected_error",
+          "passed": false,
+          "detail": "ScenarioError: complete order -> 500 Internal Server Error"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "name": "partial_return",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261105T173519Z-5adc6f:partial_return",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0005",
+        "customer": "customer002@retailsync.local",
+        "sold": 3,
+        "returned": 1,
+        "baseline_points": 30
+      },
+      "expected": {
+        "after_sale": {
+          "quantity": 81,
+          "version": 10,
+          "points": 45
+        },
+        "after_return": {
+          "quantity": 82,
+          "version": 11,
+          "points": 40,
+          "tier": "BRONZE"
+        },
+        "over_return": {
+          "status": 422,
+          "code": "RETURN_EXCEEDS_PURCHASED"
+        }
+      },
+      "observed": {},
+      "metrics": {},
+      "checks": [
+        {
+          "name": "unexpected_error",
+          "passed": false,
+          "detail": "ScenarioError: complete order -> 500 Internal Server Error"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "metric_summary": {},
+  "correctness": {
+    "scenarios_passed": 0,
+    "scenarios_failed": 4,
+    "scenarios_skipped": 0,
+    "checks_passed": 0,
+    "checks_failed": 4
+  }
+}

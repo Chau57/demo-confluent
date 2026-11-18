@@ -19,6 +19,9 @@ UNION ALL
 SELECT 'restocks', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY restock_id)), '')
 FROM restocks t
 UNION ALL
+SELECT 'stock_transfers', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY transfer_id)), '')
+FROM stock_transfers t
+UNION ALL
 SELECT 'sales_orders', count(*), coalesce(md5(string_agg((to_jsonb(t) - 'replicated_at')::text, '|' ORDER BY order_id)), '')
 FROM sales_orders t
 UNION ALL

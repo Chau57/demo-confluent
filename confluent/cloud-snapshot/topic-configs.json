@@ -1,121 +1,317 @@
 ﻿[
     {
-        "topic":  "__debezium-heartbeat.retailsync",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "topic":  "__debezium-heartbeat.retailsync-ref",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "delete",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
+    },
+    {
+        "topic":  "__debezium-heartbeat.retailsync-txn",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "delete",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
+    },
+    {
+        "topic":  "customer.loyalty_scores",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "-1",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "inventory.availability",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "-1",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
-        "topic":  "inventory.transactions",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "topic":  "inventory.low_stock_alerts",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "delete",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
+    },
+    {
+        "topic":  "replenishment.requests",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "-1",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.categories",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.customers",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.inventory_balances",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
-    },
-    {
-        "topic":  "retailsync.cdc.inventory_movements",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.products",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
+    },
+    {
+        "topic":  "retailsync.cdc.restocks",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.sales_order_items",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.sales_orders",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.sales_return_items",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.sales_returns",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
+    },
+    {
+        "topic":  "retailsync.cdc.stock_transfers",
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.cdc.stores",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.connect-configs",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.connect-offsets",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.connect-status",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "compact",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     },
     {
         "topic":  "retailsync.python-smoke",
-        "config":  {
-                       "name":  null,
-                       "value":  null
-                   }
+        "config":  [
+                       {
+                           "name":  "cleanup.policy",
+                           "value":  "delete",
+                           "read_only":  false
+                       },
+                       {
+                           "name":  "retention.ms",
+                           "value":  "604800000",
+                           "read_only":  false
+                       }
+                   ]
     }
 ]

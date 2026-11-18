@@ -7,11 +7,11 @@ TARGET_CONTAINER="${TARGET_CONTAINER:-retail-confluent-target-db}"
 deadline=$((SECONDS + TIMEOUT))
 
 tables=(
-  categories products stores customers inventory_balances restocks
+  categories products stores customers inventory_balances restocks stock_transfers
   sales_orders sales_order_items sales_returns sales_return_items
 )
 keys=(
-  category_id product_id store_id customer_id "store_id, product_id" restock_id
+  category_id product_id store_id customer_id "store_id, product_id" restock_id transfer_id
   order_id order_item_id return_id return_item_id
 )
 

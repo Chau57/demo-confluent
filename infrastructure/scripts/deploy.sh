@@ -31,7 +31,6 @@ require_command() {
 deploy_connectors() {
   require_command docker
   require_command curl
-  require_command jq
   : "${DEBEZIUM_PASS:?Set DEBEZIUM_PASS in .env before deploying connectors}"
   : "${CDC_CONFLUENT_WRITER_PASS:?Set CDC_CONFLUENT_WRITER_PASS in .env before deploying connectors}"
   compose exec -T postgres-source psql -U retail_user -d retail_source -v ON_ERROR_STOP=1 -v "debezium_pass=${DEBEZIUM_PASS}" < "${ROOT_DIR}/confluent/01_source_replication_user.sql"
@@ -42,7 +41,6 @@ deploy_connectors() {
 deploy_flink() {
   require_command docker
   require_command curl
-  require_command jq
   bash "${SCRIPT_DIR}/acquire-flink-jars.sh"
   local flink_lib="${ROOT_DIR}/confluent/flink/lib"
   local required_jars=(flink-sql-connector-kafka-3.1.0-1.18.jar flink-sql-avro-confluent-registry-1.18.1.jar)

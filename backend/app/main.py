@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.services.retail import RetailError
 from database import dispose_all_engines
-from routers import customers, inventory, orders, products, restocks, serving, stores
+from routers import customers, demo, inventory, orders, products, restocks, serving, stores, transfers
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
 
     for router in (
         products.router, stores.router, customers.router, inventory.router,
-        orders.router, restocks.router, serving.router,
+        orders.router, restocks.router, transfers.router, serving.router, demo.router,
     ):
         app.include_router(router, prefix="/api")
 
@@ -54,9 +54,22 @@ def create_app() -> FastAPI:
         return RedirectResponse(url="/customer", status_code=307)
 
     @app.get("/customer", include_in_schema=False)
+    @app.get("/customer/", include_in_schema=False)
     async def customer() -> FileResponse:
         entry = STATIC_DIR / "index.html"
         return FileResponse(entry if entry.exists() else STATIC_DIR / "customer.html")
+
+    @app.get("/admin", include_in_schema=False)
+    @app.get("/admin/", include_in_schema=False)
+    async def admin() -> FileResponse:
+        return FileResponse(STATIC_DIR / "admin.html")
+
+    @app.get("/dashboard", include_in_schema=False)
+    @app.get("/dashboard/", include_in_schema=False)
+    @app.get("/transforms", include_in_schema=False)
+    @app.get("/transforms/", include_in_schema=False)
+    async def dashboard_alias() -> RedirectResponse:
+        return RedirectResponse(url="/admin", status_code=307)
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app

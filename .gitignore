@@ -43,3 +43,6 @@ Thumbs.db
 
 # Downloaded Flink connector jars
 confluent/flink/lib/*.jar
+
+# Downloaded JMX exporter agent
+observability/jmx/*.jar

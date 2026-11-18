@@ -17,8 +17,10 @@
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "00000000-0000-0000-0000-000000000000",
                 "connect.name": "io.debezium.data.Uuid"
-              }
+              },
+              "default": "00000000-0000-0000-0000-000000000000"
             },
             {
               "name": "name",
@@ -29,8 +31,10 @@
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "1970-01-01T00:00:00.000000Z",
                 "connect.name": "io.debezium.time.ZonedTimestamp"
-              }
+              },
+              "default": "1970-01-01T00:00:00.000000Z"
             }
           ],
           "connect.name": "retailsync.cdc.categories.Value"

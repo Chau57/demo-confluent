@@ -6,10 +6,13 @@ import psycopg2.extras
 
 NAMESPACE = uuid.UUID("7f58422d-3af2-4bc6-8c76-618ddba75b30")
 CATEGORIES = ["HOME", "KITCHEN", "OFFICE", "LIFESTYLE", "GIFT"]
+# (store_id, code, name, location, node_type). The distribution center stays last so the
+# seeded random balances of the stores above do not change.
 STORES = [
-    ("00000000-0000-0000-0000-000000000001", "HCM-01", "Ho Chi Minh Flagship", "District 1"),
-    ("00000000-0000-0000-0000-000000000002", "HN-01", "Hanoi Central", "Hoan Kiem"),
-    ("00000000-0000-0000-0000-000000000003", "DN-01", "Da Nang Riverside", "Hai Chau"),
+    ("00000000-0000-0000-0000-000000000001", "HCM-01", "Ho Chi Minh Flagship", "District 1", "STORE"),
+    ("00000000-0000-0000-0000-000000000002", "HN-01", "Hanoi Central", "Hoan Kiem", "STORE"),
+    ("00000000-0000-0000-0000-000000000003", "DN-01", "Da Nang Riverside", "Hai Chau", "STORE"),
+    ("00000000-0000-0000-0000-000000000004", "DC-HCM", "Ho Chi Minh Distribution Center", "Thu Duc", "DC"),
 ]
 TIERS = [("BRONZE", 0, 499), ("SILVER", 500, 1499), ("GOLD", 1500, None)]
 
@@ -31,7 +34,7 @@ def main() -> None:
         with conn.cursor() as cur:
             categories = [(stable_id("category", name), name) for name in CATEGORIES]
             psycopg2.extras.execute_values(cur, "INSERT INTO categories(category_id,name) VALUES %s ON CONFLICT(name) DO NOTHING", categories)
-            psycopg2.extras.execute_values(cur, "INSERT INTO stores(store_id,code,name,location) VALUES %s ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name,location=EXCLUDED.location,active=TRUE", STORES)
+            psycopg2.extras.execute_values(cur, "INSERT INTO stores(store_id,code,name,location,node_type) VALUES %s ON CONFLICT(code) DO UPDATE SET name=EXCLUDED.name,location=EXCLUDED.location,node_type=EXCLUDED.node_type,active=TRUE", STORES)
             tiers = [(stable_id("tier", name), name, low, high) for name, low, high in TIERS]
             psycopg2.extras.execute_values(cur, "INSERT INTO loyalty_tiers(tier_id,name,min_points,max_points) VALUES %s ON CONFLICT(name) DO UPDATE SET min_points=EXCLUDED.min_points,max_points=EXCLUDED.max_points", tiers)
             category_ids = {name: stable_id("category", name) for name in CATEGORIES}
@@ -43,10 +46,13 @@ def main() -> None:
             customers = [(stable_id("customer", str(n)), f"customer{n:03d}@retailsync.local", f"+8490{n:07d}", f"Demo Customer {n:03d}") for n in range(1, 101)]
             psycopg2.extras.execute_values(cur, "INSERT INTO customers(customer_id,email,phone,name) VALUES %s ON CONFLICT(email) DO UPDATE SET phone=EXCLUDED.phone,name=EXCLUDED.name,active=TRUE", customers)
             random.seed(42)
-            balances = [(store_id, product_id, random.randint(20, 250)) for store_id, *_ in STORES for product_id, *_ in products]
+            balances = [
+                (store_id, product_id, random.randint(2000, 5000) if node_type == "DC" else random.randint(20, 250))
+                for store_id, *_, node_type in STORES for product_id, *_ in products
+            ]
             psycopg2.extras.execute_values(cur, "INSERT INTO inventory_balances(store_id,product_id,quantity) VALUES %s ON CONFLICT(store_id,product_id) DO NOTHING", balances)
         conn.commit()
-        print("Seed complete: 5 categories, 3 stores, 200 products, 100 customers, 600 balances")
+        print("Seed complete: 5 categories, 3 stores + 1 distribution center, 200 products, 100 customers, 800 balances")
     except Exception:
         conn.rollback()
         raise

@@ -13,19 +13,19 @@ SHOW max_wal_senders;
 -- 3. Debezium replication role                        -- expect: rolreplication = t, rolcanlogin = t
 SELECT rolname, rolcanlogin, rolreplication FROM pg_roles WHERE rolname = 'debezium_user';
 
--- 4. Read privilege on all replicated tables          -- expect: 10 rows, can_select = t
+-- 4. Read privilege on all replicated tables          -- expect: 11 rows, can_select = t
 SELECT t AS tbl, has_table_privilege('debezium_user', 'public.' || t, 'SELECT') AS can_select
 FROM unnest(ARRAY[
   'categories','products','stores','customers','inventory_balances',
-  'restocks','sales_orders','sales_order_items','sales_returns',
+  'restocks','stock_transfers','sales_orders','sales_order_items','sales_returns',
   'sales_return_items'
 ]) AS t;
 
--- 5. Primary keys exist (needed for CDC upsert/delete) -- expect: 10 rows
+-- 5. Primary keys exist (needed for CDC upsert/delete) -- expect: 11 rows
 SELECT conrelid::regclass AS tbl, conname FROM pg_constraint
 WHERE contype = 'p' AND conrelid::regclass::text IN (
   'categories','products','stores','customers','inventory_balances',
-  'restocks','sales_orders','sales_order_items','sales_returns',
+  'restocks','stock_transfers','sales_orders','sales_order_items','sales_returns',
   'sales_return_items'
 );
 

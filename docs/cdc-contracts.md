@@ -32,6 +32,7 @@ unwrapping deliberately keeps the governed Kafka contract rich enough for audit 
 | `retailsync.cdc.customers` | `customers` | `customer_id` | Envelope and tombstone |
 | `retailsync.cdc.inventory_balances` | `inventory_balances` | `store_id, product_id` | Envelope and tombstone |
 | `retailsync.cdc.restocks` | `restocks` | `restock_id` | Envelope and tombstone |
+| `retailsync.cdc.stock_transfers` | `stock_transfers` | `transfer_id` | Envelope and tombstone |
 | `retailsync.cdc.sales_orders` | `sales_orders` | `order_id` | Envelope and tombstone |
 | `retailsync.cdc.sales_order_items` | `sales_order_items` | `order_item_id` | Envelope and tombstone |
 | `retailsync.cdc.sales_returns` | `sales_returns` | `return_id` | Envelope and tombstone |

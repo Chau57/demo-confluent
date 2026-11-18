@@ -8,7 +8,7 @@ FLINK_REST_URL="${FLINK_REST_URL:-http://localhost:8082}"
 
 echo "=== Deploying RetailSync Flink SQL Jobs (SPEC-004) ==="
 
-topics=(inventory.availability inventory.low_stock_alerts customer.loyalty_scores)
+topics=(inventory.availability inventory.low_stock_alerts customer.loyalty_scores replenishment.requests)
 for topic in "${topics[@]}"; do
   if [[ "${topic}" == "inventory.low_stock_alerts" ]]; then
     docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists \
@@ -23,6 +23,7 @@ sql_files=(
   "01_inventory_availability.sql"
   "02_low_stock_alerts.sql"
   "03_customer_loyalty.sql"
+  "04_replenishment_requests.sql"
 )
 
 # Wait for Flink JobManager REST API

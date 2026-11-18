@@ -52,6 +52,22 @@ def test_customer_loyalty_sql_logic() -> None:
     assert "PRIMARY KEY (customer_id)" in sql
 
 
+def test_replenishment_requests_sql_logic() -> None:
+    for path in ("confluent/flink/04_replenishment_requests.sql", "confluent/flink-cloud/04_replenishment_requests.sql"):
+        sql = source(path)
+        assert "retailsync.cdc.inventory_balances" in sql
+        assert "retailsync.cdc.stores" in sql
+        assert "retailsync.cdc.products" in sql
+        assert "replenishment.requests" in sql
+        assert "node_type = 'STORE'" in sql and "node_type = 'DC'" in sql
+        assert "b.quantity <= p.low_stock_threshold" in sql
+        assert "d.quantity > 0" in sql
+        assert "LEAST(2 * p.low_stock_threshold - b.quantity, d.quantity)" in sql
+        # Keyed by (store, product) so a replenished store's row is retracted, not appended per version.
+        assert "PRIMARY KEY (to_store_id, product_id)" in sql
+        assert "alert_id" not in sql.replace("low_stock_alerts", "")
+
+
 def test_serving_sink_connector_configs() -> None:
     avail_cfg = json.loads(source("confluent/connectors/serving-sink-inventory-availability.json"))["config"]
     assert avail_cfg["topics"] == "inventory.availability"
@@ -93,7 +109,10 @@ def test_flink_lifecycle_and_deployment_scripts() -> None:
     deploy_ps1 = source("confluent/scripts/deploy_flink_jobs.ps1")
     lifecycle_sh = source("confluent/scripts/flink_lifecycle.sh")
 
-    for file in ("01_inventory_availability.sql", "02_low_stock_alerts.sql", "03_customer_loyalty.sql"):
+    for file in (
+        "01_inventory_availability.sql", "02_low_stock_alerts.sql", "03_customer_loyalty.sql",
+        "04_replenishment_requests.sql",
+    ):
         assert file in deploy_sh
         assert file in deploy_ps1
 

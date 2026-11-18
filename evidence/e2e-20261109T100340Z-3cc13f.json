@@ -1,0 +1,496 @@
+{
+  "run_id": "e2e-20261109T100340Z-3cc13f",
+  "started_at": "2026-11-09T10:03:40.380098+00:00",
+  "poll_interval_s": 0.25,
+  "timeout_bound_s": 120.0,
+  "timeout_note": "Safety bound for polling only; not a performance claim or acceptance envelope.",
+  "clock_note": "Source timestamps come from the backend; observer timestamps from this host. Negative intervals are reported as 'not measured'.",
+  "scenarios": [
+    {
+      "name": "completed_sale",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261109T100340Z-3cc13f:completed_sale",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0001",
+        "sale_quantity": 1,
+        "before": {
+          "quantity": 180,
+          "version": 6
+        },
+        "order_id": "ee8936c4-5ccf-4fb0-9ba0-f8d8cfe1be19"
+      },
+      "expected": {
+        "source": {
+          "quantity": 179,
+          "version": 7
+        },
+        "replica": {
+          "quantity": 179,
+          "version": 7
+        },
+        "serving": {
+          "quantity": 179,
+          "version": 7,
+          "source_version": 7
+        }
+      },
+      "observed": {
+        "sale": {
+          "source_commit": 1794218622.140393,
+          "cdc_record": 1794218623.641,
+          "replica_visible": 1794218624.9791598,
+          "flink_output": null,
+          "serving_visible": null
+        }
+      },
+      "metrics": {
+        "sale": {
+          "cdc_latency_ms": 1500.6,
+          "replica_convergence_ms": 2838.8,
+          "flink_latency_ms": "not measured",
+          "end_to_end_visibility_ms": "not measured"
+        }
+      },
+      "checks": [
+        {
+          "name": "source.api_balance",
+          "passed": true,
+          "detail": {
+            "store_id": "00000000-0000-0000-0000-000000000001",
+            "store_name": "Ho Chi Minh Flagship",
+            "product_id": "78eb79f6-f0fc-57b3-accd-fb1b7c1964c4",
+            "sku": "RS-0001",
+            "name": "Home Essential 001",
+            "quantity": 179,
+            "version": 7,
+            "updated_at": "2026-11-09T10:03:42.140393Z",
+            "consistency": "committed"
+          }
+        },
+        {
+          "name": "source.db_balance",
+          "passed": true,
+          "detail": null
+        },
+        {
+          "name": "api.complete_replay_is_idempotent",
+          "passed": true,
+          "detail": {
+            "status": 200
+          }
+        },
+        {
+          "name": "sale.replica_converged",
+          "passed": true,
+          "detail": {
+            "expected": {
+              "quantity": 179,
+              "version": 7
+            },
+            "actual": [
+              179,
+              7
+            ]
+          }
+        },
+        {
+          "name": "sale.serving_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "quantity": 179,
+              "source_version": 7,
+              "status": "IN_STOCK"
+            }
+          }
+        },
+        {
+          "name": "replica.order_completed",
+          "passed": true,
+          "detail": [
+            [
+              "COMPLETED"
+            ]
+          ]
+        }
+      ],
+      "notes": [
+        "sale: no matching record observed on inventory.availability (or confluent-kafka unavailable)"
+      ]
+    },
+    {
+      "name": "low_stock_transition",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261109T100340Z-3cc13f:low_stock_transition",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0002",
+        "low_stock_threshold": 12
+      },
+      "expected": {
+        "source": {
+          "quantity": 12,
+          "version": 9
+        },
+        "serving_status": "LOW_STOCK",
+        "alert_id": "00000000-0000-0000-0000-000000000001:19abf084-d5ea-5247-b0bb-3a80eb41279c:9"
+      },
+      "observed": {
+        "arrange": {
+          "source_commit": 1794218758.595076,
+          "cdc_record": 1794218758.712,
+          "replica_visible": 1794218758.9750092,
+          "flink_output": null,
+          "serving_visible": null
+        },
+        "transition": {
+          "source_commit": 1794218894.301013,
+          "cdc_record": 1794218894.398,
+          "replica_visible": 1794218894.682095,
+          "flink_output": null,
+          "serving_visible": null
+        },
+        "alert": {
+          "flink_output": null,
+          "serving_visible": null
+        }
+      },
+      "metrics": {
+        "arrange": {
+          "cdc_latency_ms": 116.9,
+          "replica_convergence_ms": 379.9,
+          "flink_latency_ms": "not measured",
+          "end_to_end_visibility_ms": "not measured"
+        },
+        "transition": {
+          "cdc_latency_ms": 97.0,
+          "replica_convergence_ms": 381.1,
+          "flink_latency_ms": "not measured",
+          "end_to_end_visibility_ms": "not measured"
+        },
+        "alert": {
+          "end_to_end_visibility_ms": "not measured",
+          "commit_to_flink_output_ms": "not measured"
+        }
+      },
+      "checks": [
+        {
+          "name": "arrange.replica_converged",
+          "passed": true,
+          "detail": {
+            "expected": {
+              "quantity": 13,
+              "version": 8
+            },
+            "actual": [
+              13,
+              8
+            ]
+          }
+        },
+        {
+          "name": "arrange.serving_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "quantity": 13,
+              "source_version": 8,
+              "status": "IN_STOCK"
+            }
+          }
+        },
+        {
+          "name": "source.db_balance",
+          "passed": true,
+          "detail": null
+        },
+        {
+          "name": "transition.replica_converged",
+          "passed": true,
+          "detail": {
+            "expected": {
+              "quantity": 12,
+              "version": 9
+            },
+            "actual": [
+              12,
+              9
+            ]
+          }
+        },
+        {
+          "name": "transition.serving_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "quantity": 12,
+              "source_version": 9,
+              "status": "LOW_STOCK"
+            }
+          }
+        },
+        {
+          "name": "serving.alert_visible",
+          "passed": false,
+          "detail": {
+            "alert_id": "00000000-0000-0000-0000-000000000001:19abf084-d5ea-5247-b0bb-3a80eb41279c:9"
+          }
+        }
+      ],
+      "notes": [
+        "arrange: no matching record observed on inventory.availability (or confluent-kafka unavailable)",
+        "transition: no matching record observed on inventory.availability (or confluent-kafka unavailable)",
+        "alert: no matching record observed on inventory.low_stock_alerts (or confluent-kafka unavailable)"
+      ]
+    },
+    {
+      "name": "loyalty_award",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261109T100340Z-3cc13f:loyalty_award",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0004",
+        "customer": "customer001@retailsync.local",
+        "quantity": 2,
+        "baseline_points": 203,
+        "order_id": "57683221-268e-4df9-8fea-b2823e263dad"
+      },
+      "expected": {
+        "order_total_vnd": 90000,
+        "points_awarded": 9,
+        "total_points": 212,
+        "tier": "BRONZE"
+      },
+      "observed": {
+        "loyalty": {
+          "source_commit": 1794219165.206189,
+          "flink_output": null,
+          "serving_visible": null,
+          "replica_visible": 1794219165.5384305
+        }
+      },
+      "metrics": {
+        "loyalty": {
+          "end_to_end_visibility_ms": "not measured",
+          "commit_to_flink_output_ms": "not measured",
+          "replica_convergence_ms": 332.2
+        }
+      },
+      "checks": [
+        {
+          "name": "source.order_total",
+          "passed": true,
+          "detail": "9E+4"
+        },
+        {
+          "name": "replica.order_completed",
+          "passed": true,
+          "detail": null
+        },
+        {
+          "name": "loyalty.loyalty_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "total_points": 212,
+              "tier": "BRONZE"
+            },
+            "actual": {
+              "customer_id": "7ef08009-0b73-5e7c-9020-19170455a4f1",
+              "total_points": 203,
+              "tier": "BRONZE",
+              "as_of": "2026-11-06T03:17:40.201000Z",
+              "consistency": "eventual"
+            }
+          }
+        }
+      ],
+      "notes": [
+        "loyalty: no matching record observed on customer.loyalty_scores (or confluent-kafka unavailable)"
+      ]
+    },
+    {
+      "name": "partial_return",
+      "status": "FAILED",
+      "skipped_reason": null,
+      "correlation_id": "e2e-20261109T100340Z-3cc13f:partial_return",
+      "timeout_s": 120.0,
+      "inputs": {
+        "store": "HCM-01",
+        "sku": "RS-0005",
+        "customer": "customer002@retailsync.local",
+        "sold": 3,
+        "returned": 1,
+        "baseline_points": 30,
+        "order_id": "7a82c9e9-bc16-47ec-86c3-312ec39ff70c"
+      },
+      "expected": {
+        "after_sale": {
+          "quantity": 81,
+          "version": 10,
+          "points": 45
+        },
+        "after_return": {
+          "quantity": 82,
+          "version": 11,
+          "points": 40,
+          "tier": "BRONZE"
+        },
+        "over_return": {
+          "status": 422,
+          "code": "RETURN_EXCEEDS_PURCHASED"
+        }
+      },
+      "observed": {
+        "sale": {
+          "source_commit": 1794219301.334514,
+          "cdc_record": 1794219301.465,
+          "replica_visible": 1794219301.6585262,
+          "flink_output": null,
+          "serving_visible": null
+        },
+        "loyalty_after_sale": {
+          "source_commit": 1794219301.334514,
+          "flink_output": null,
+          "serving_visible": null
+        }
+      },
+      "metrics": {
+        "sale": {
+          "cdc_latency_ms": 130.5,
+          "replica_convergence_ms": 324.0,
+          "flink_latency_ms": "not measured",
+          "end_to_end_visibility_ms": "not measured"
+        },
+        "loyalty_after_sale": {
+          "end_to_end_visibility_ms": "not measured",
+          "commit_to_flink_output_ms": "not measured"
+        }
+      },
+      "checks": [
+        {
+          "name": "sale.replica_converged",
+          "passed": true,
+          "detail": {
+            "expected": {
+              "quantity": 81,
+              "version": 10
+            },
+            "actual": [
+              81,
+              10
+            ]
+          }
+        },
+        {
+          "name": "sale.serving_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "quantity": 81,
+              "source_version": 10,
+              "status": "IN_STOCK"
+            }
+          }
+        },
+        {
+          "name": "loyalty_after_sale.loyalty_visible",
+          "passed": false,
+          "detail": {
+            "expected": {
+              "total_points": 45,
+              "tier": "BRONZE"
+            },
+            "actual": {
+              "customer_id": "2736af7c-0181-5e96-8f9d-2ead9b05cf58",
+              "total_points": 30,
+              "tier": "BRONZE",
+              "as_of": "2026-11-06T03:17:40.200000Z",
+              "consistency": "eventual"
+            }
+          }
+        },
+        {
+          "name": "api.over_return_rejected",
+          "passed": false,
+          "detail": {
+            "return_id": "3e416a22-10ab-4a0a-89c6-83670ccaa573",
+            "order_id": "7a82c9e9-bc16-47ec-86c3-312ec39ff70c",
+            "refund_total_vnd": "150000",
+            "created_at": "2026-11-09T10:19:32.085707Z",
+            "items": [
+              {
+                "return_item_id": "b2da6ffc-4c23-468a-aa41-4bd11f89fdb8",
+                "order_item_id": "640a03a8-6d51-49f8-a0e1-b26e2ef63700",
+                "quantity": 3,
+                "refund_amount_vnd": "1.5E+5",
+                "restockable": true
+              }
+            ],
+            "replayed": false
+          }
+        },
+        {
+          "name": "source.over_return_changed_nothing",
+          "passed": false,
+          "detail": null
+        },
+        {
+          "name": "unexpected_error",
+          "passed": false,
+          "detail": "ScenarioError: create return -> 422 {'code': 'RETURN_EXCEEDS_PURCHASED', 'message': 'Return quantity exceeds eligible purchased quantity', 'details': {'order_item_id': '640a03a8-6d51-49f8-a0e1-b26e2ef63700', 'eligible': 0}}"
+        }
+      ],
+      "notes": [
+        "sale: no matching record observed on inventory.availability (or confluent-kafka unavailable)",
+        "loyalty_after_sale: no matching record observed on customer.loyalty_scores (or confluent-kafka unavailable)"
+      ]
+    }
+  ],
+  "metric_summary": {
+    "cdc_latency_ms": {
+      "samples": 4,
+      "min": 97.0,
+      "median": 123.7,
+      "max": 1500.6
+    },
+    "commit_to_flink_output_ms": {
+      "samples": 0,
+      "min": "not measured",
+      "median": "not measured",
+      "max": "not measured"
+    },
+    "end_to_end_visibility_ms": {
+      "samples": 0,
+      "min": "not measured",
+      "median": "not measured",
+      "max": "not measured"
+    },
+    "flink_latency_ms": {
+      "samples": 0,
+      "min": "not measured",
+      "median": "not measured",
+      "max": "not measured"
+    },
+    "replica_convergence_ms": {
+      "samples": 5,
+      "min": 324.0,
+      "median": 379.9,
+      "max": 2838.8
+    }
+  },
+  "correctness": {
+    "scenarios_passed": 0,
+    "scenarios_failed": 4,
+    "scenarios_skipped": 0,
+    "checks_passed": 11,
+    "checks_failed": 10
+  }
+}

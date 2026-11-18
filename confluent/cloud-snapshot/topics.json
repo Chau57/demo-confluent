@@ -1,6 +1,18 @@
 ﻿[
   {
-    "name": "__debezium-heartbeat.retailsync",
+    "name": "__debezium-heartbeat.retailsync-ref",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "__debezium-heartbeat.retailsync-txn",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "customer.loyalty_scores",
     "is_internal": false,
     "replication_factor": 3,
     "partition_count": 1
@@ -12,10 +24,16 @@
     "partition_count": 6
   },
   {
-    "name": "inventory.transactions",
+    "name": "inventory.low_stock_alerts",
     "is_internal": false,
     "replication_factor": 3,
-    "partition_count": 6
+    "partition_count": 1
+  },
+  {
+    "name": "replenishment.requests",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
   },
   {
     "name": "retailsync.cdc.categories",
@@ -36,13 +54,13 @@
     "partition_count": 1
   },
   {
-    "name": "retailsync.cdc.inventory_movements",
+    "name": "retailsync.cdc.products",
     "is_internal": false,
     "replication_factor": 3,
     "partition_count": 1
   },
   {
-    "name": "retailsync.cdc.products",
+    "name": "retailsync.cdc.restocks",
     "is_internal": false,
     "replication_factor": 3,
     "partition_count": 1
@@ -67,6 +85,12 @@
   },
   {
     "name": "retailsync.cdc.sales_returns",
+    "is_internal": false,
+    "replication_factor": 3,
+    "partition_count": 1
+  },
+  {
+    "name": "retailsync.cdc.stock_transfers",
     "is_internal": false,
     "replication_factor": 3,
     "partition_count": 1

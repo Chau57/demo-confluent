@@ -52,10 +52,12 @@ class Product(Base):
 
 class Store(Base):
     __tablename__ = "stores"
+    __table_args__ = (CheckConstraint("node_type IN ('STORE', 'DC')", name="ck_stores_node_type"),)
     store_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     location: Mapped[str | None] = mapped_column(String(200))
+    node_type: Mapped[str] = mapped_column(String(10), default="STORE", server_default="STORE", nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
 
@@ -161,6 +163,30 @@ class Restock(Base):
     return_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("sales_returns.return_id"))
     occurred_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
+
+
+class StockTransfer(Base):
+    __tablename__ = "stock_transfers"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="stock_transfers_quantity_check"),
+        CheckConstraint("from_node_id <> to_node_id", name="stock_transfers_check"),
+        CheckConstraint(
+            "status IN ('REQUESTED', 'SHIPPED', 'RECEIVED', 'CANCELLED')",
+            name="stock_transfers_status_check",
+        ),
+    )
+    transfer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    from_node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stores.store_id"), nullable=False)
+    to_node_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stores.store_id"), nullable=False)
+    product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.product_id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(10), default="REQUESTED", server_default="REQUESTED", nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    version: Mapped[int] = mapped_column(BigInteger, default=1, server_default="1", nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
+    shipped_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)
+    received_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)
+    updated_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
 
 
 class IdempotencyKey(Base):

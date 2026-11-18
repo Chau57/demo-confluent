@@ -34,6 +34,7 @@ GRANT SELECT ON TABLE
   public.customers,
   public.inventory_balances,
   public.restocks,
+  public.stock_transfers,
   public.sales_orders,
   public.sales_order_items,
   public.sales_returns,
@@ -44,7 +45,7 @@ TO debezium_user;
 -- privilege (Debezium runs with publication.autocreate.mode=disabled). Idempotent.
 SELECT 'CREATE PUBLICATION retailsync_ref_pub FOR TABLE public.categories, public.products, public.stores, public.customers'
  WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_ref_pub') \gexec
-SELECT 'CREATE PUBLICATION retailsync_txn_pub FOR TABLE public.inventory_balances, public.restocks, public.sales_orders, public.sales_order_items, public.sales_returns, public.sales_return_items'
+SELECT 'CREATE PUBLICATION retailsync_txn_pub FOR TABLE public.inventory_balances, public.restocks, public.stock_transfers, public.sales_orders, public.sales_order_items, public.sales_returns, public.sales_return_items'
  WHERE NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'retailsync_txn_pub') \gexec
 
 -- Keep existing publications current after upgrading an already-initialized lab.
@@ -56,6 +57,7 @@ ALTER PUBLICATION retailsync_ref_pub SET TABLE
 ALTER PUBLICATION retailsync_txn_pub SET TABLE
   public.inventory_balances,
   public.restocks,
+  public.stock_transfers,
   public.sales_orders,
   public.sales_order_items,
   public.sales_returns,
@@ -71,4 +73,6 @@ ALTER TABLE public.inventory_balances REPLICA IDENTITY FULL;
 ALTER TABLE public.products           REPLICA IDENTITY FULL;
 ALTER TABLE public.sales_orders       REPLICA IDENTITY FULL;
 ALTER TABLE public.sales_returns      REPLICA IDENTITY FULL;
+-- 04_replenishment_requests.sql reads stores to tell STORE from DC nodes.
+ALTER TABLE public.stores             REPLICA IDENTITY FULL;
 

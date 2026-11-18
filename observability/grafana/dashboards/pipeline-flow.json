@@ -1,0 +1,199 @@
+{
+  "uid": "retailsync-pipeline-flow",
+  "title": "RetailSync - Pipeline flow",
+  "description": "Postgres -> Debezium -> CDC topics -> Flink -> serving topics -> JDBC sinks -> Postgres, in pipeline order.",
+  "tags": ["confluent", "retailsync", "pipeline"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
+  "templating": {"list": []},
+  "annotations": {"list": []},
+  "panels": [
+    {"id": 1, "type": "row", "title": "Overview", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1}},
+    {
+      "id": 2, "type": "stat", "title": "Connectors running",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(kafka_connect_connector_status{status=\"running\"}) or vector(0)"}]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Connect tasks not running",
+      "description": "Any task that is failed, paused or unassigned.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 4, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(kafka_connect_task_status{status!=\"running\"}) or vector(0)"}]
+    },
+    {
+      "id": 4, "type": "stat", "title": "Flink statements running",
+      "description": "Counts RUNNING statements only; completed DDL statements are ignored.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 8, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "count(count by (flink_statement_name) (last_over_time(confluent_flink_statement_status{status=\"RUNNING\"}[5m]))) or vector(0)"}]
+    },
+    {
+      "id": 5, "type": "stat", "title": "Flink input errors",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(last_over_time(confluent_flink_num_records_in_errors[5m])) or vector(0)"}]
+    },
+    {
+      "id": 6, "type": "stat", "title": "Kafka consumer lag (all groups)",
+      "description": "Records produced but not yet consumed, across every consumer group.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 16, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(last_over_time(confluent_kafka_server_consumer_lag_offsets[5m])) or vector(0)"}]
+    },
+    {
+      "id": 7, "type": "stat", "title": "Flink pending records",
+      "description": "Records Flink has not yet read from its input topics.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 20, "y": 1, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "short", "noValue": "0"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(last_over_time(confluent_flink_pending_records[5m])) or vector(0)"}]
+    },
+
+    {"id": 10, "type": "row", "title": "1. PostgreSQL source to Debezium (Kafka Connect)", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 5, "w": 24, "h": 1}},
+    {
+      "id": 11, "type": "timeseries", "title": "Debezium records written to Kafka / s",
+      "description": "Row changes captured from the source database WAL and handed to Kafka.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 6, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "suffix: rec/s", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (connector) (kafka_connect_source_task_source_record_write_rate)", "legendFormat": "{{connector}}"}]
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "Debezium poll batch time (avg)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 6, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ms", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "max by (connector) (kafka_connect_source_task_poll_batch_avg_time_ms)", "legendFormat": "{{connector}}"}]
+    },
+
+    {"id": 20, "type": "row", "title": "2. CDC topics (retailsync.cdc.*)", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 14, "w": 24, "h": 1}},
+    {
+      "id": 21, "type": "timeseries", "title": "Records into CDC topics (per minute)",
+      "description": "One topic per replicated table. Empty means no change happened in the last few minutes.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 15, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (topic) (last_over_time(confluent_kafka_server_received_records{topic=~\"retailsync[.]cdc[.].*\"}[5m]))", "legendFormat": "{{topic}}"}]
+    },
+    {
+      "id": 22, "type": "timeseries", "title": "CDC topic size (retained bytes)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 15, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "bytes", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (topic) (last_over_time(confluent_kafka_server_retained_bytes{topic=~\"retailsync[.]cdc[.].*\"}[5m]))", "legendFormat": "{{topic}}"}]
+    },
+
+    {"id": 30, "type": "row", "title": "3. Flink statements (Confluent Cloud)", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 23, "w": 24, "h": 1}},
+    {
+      "id": 31, "type": "timeseries", "title": "Records read per input table (per minute)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "label_replace(sum by (table_name) (last_over_time(confluent_flink_num_records_in[5m])), \"table\", \"$1\", \"table_name\", \"env-[^.]+[.]lkc-[^.]+[.](.*)\")", "legendFormat": "{{table}}"}]
+    },
+    {
+      "id": 32, "type": "timeseries", "title": "Records written per output table (per minute)",
+      "description": "Output tables: inventory.availability, inventory.low_stock_alerts, customer.loyalty_scores, replenishment.requests.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "label_replace(sum by (table_name) (last_over_time(confluent_flink_num_records_out[5m])), \"table\", \"$1\", \"table_name\", \"env-[^.]+[.]lkc-[^.]+[.](.*)\")", "legendFormat": "{{table}}"}]
+    },
+    {
+      "id": 33, "type": "timeseries", "title": "Flink pending records (backlog)",
+      "description": "Growth here means Flink is falling behind its input topics.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "label_replace(sum by (table_name) (last_over_time(confluent_flink_pending_records[5m])), \"table\", \"$1\", \"table_name\", \"env-[^.]+[.]lkc-[^.]+[.](.*)\")", "legendFormat": "{{table}}"}]
+    },
+    {
+      "id": 34, "type": "timeseries", "title": "Flink CFUs in use",
+      "description": "Flink is billed by CFU while statements run.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(last_over_time(confluent_flink_compute_pool_utilization_current_cfus[5m]))", "legendFormat": "current CFUs"},
+        {"refId": "B", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum(last_over_time(confluent_flink_compute_pool_utilization_cfu_limit[5m]))", "legendFormat": "limit"}
+      ]
+    },
+
+    {"id": 40, "type": "row", "title": "4. Serving topics (Flink output)", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 40, "w": 24, "h": 1}},
+    {
+      "id": 41, "type": "timeseries", "title": "Records into serving topics (per minute)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 41, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (topic) (last_over_time(confluent_kafka_server_received_records{topic=~\"inventory[.].*|customer[.].*|replenishment[.].*\"}[5m]))", "legendFormat": "{{topic}}"}]
+    },
+    {
+      "id": 42, "type": "timeseries", "title": "Serving topic size (retained bytes)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 41, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "bytes", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (topic) (last_over_time(confluent_kafka_server_retained_bytes{topic=~\"inventory[.].*|customer[.].*|replenishment[.].*\"}[5m]))", "legendFormat": "{{topic}}"}]
+    },
+
+    {"id": 50, "type": "row", "title": "5. JDBC sinks to target PostgreSQL", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 49, "w": 24, "h": 1}},
+    {
+      "id": 51, "type": "timeseries", "title": "Sink records written / s",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 50, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "suffix: rec/s", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (connector) (kafka_connect_sink_task_sink_record_send_rate)", "legendFormat": "{{connector}}"}]
+    },
+    {
+      "id": 52, "type": "timeseries", "title": "Sink put-batch time (avg)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 50, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ms", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "max by (connector) (kafka_connect_sink_task_put_batch_avg_time_ms)", "legendFormat": "{{connector}}"}]
+    },
+    {
+      "id": 53, "type": "timeseries", "title": "Consumer lag by sink group (records)",
+      "description": "Records waiting in Kafka for each sink. The replenishment consumer reads replenishment.requests.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 58, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (consumer_group_id) (last_over_time(confluent_kafka_server_consumer_lag_offsets{consumer_group_id=~\"connect-retailsync-.*|retailsync-replenishment-consumer\"}[5m]))", "legendFormat": "{{consumer_group_id}}"}]
+    },
+    {
+      "id": 54, "type": "timeseries", "title": "Sink in-flight records (max)",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 58, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "max by (connector) (kafka_connect_sink_task_sink_record_active_count_max)", "legendFormat": "{{connector}}"}]
+    }
+  ]
+}

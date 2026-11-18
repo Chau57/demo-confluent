@@ -49,8 +49,10 @@
               "type": {
                 "type": "string",
                 "connect.version": 1,
+                "connect.default": "1970-01-01T00:00:00.000000Z",
                 "connect.name": "io.debezium.time.ZonedTimestamp"
-              }
+              },
+              "default": "1970-01-01T00:00:00.000000Z"
             }
           ],
           "connect.name": "retailsync.cdc.inventory_balances.Value"

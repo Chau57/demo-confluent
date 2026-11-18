@@ -38,9 +38,9 @@ def configs(monkeypatch):
 
 def test_every_local_connector_has_a_managed_counterpart(configs) -> None:
     _, built = configs
-    assert len(built) == 15
+    assert len(built) == 16
     classes = [c["connector.class"] for c in built.values()]
-    assert classes.count("PostgresCdcSourceV2") == 2 and classes.count("PostgresSink") == 13
+    assert classes.count("PostgresCdcSourceV2") == 2 and classes.count("PostgresSink") == 14
 
 
 def test_sources_keep_the_cdc_topic_contract(configs) -> None:

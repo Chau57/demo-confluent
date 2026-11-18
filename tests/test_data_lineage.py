@@ -16,7 +16,7 @@ def test_committed_lineage_doc_is_current() -> None:
 def test_every_cdc_topic_is_sunk_and_has_a_source_table() -> None:
     g = lineage.build()
     cdc = {n.name for n in g.nodes.values() if n.kind == "topic" and n.name.startswith("retailsync.cdc.")}
-    assert len(cdc) == 10
+    assert len(cdc) == 11
     assert {t.name for _, t in g.table_to_topic} == cdc
     sunk = {s.name for s, d, _ in g.edges if s.kind == "topic" and d.kind == "connector" and "-jdbc-sink-" in d.name}
     assert sunk == cdc
@@ -56,8 +56,11 @@ def test_cloud_and_local_profiles_have_the_same_topic_flow() -> None:
         return {(i, o) for k in jobs for i in into[k] for o in out[k]}
 
     assert topic_flow("cloud") == topic_flow("local")
-    assert len(topic_flow("cloud")) == 6
+    assert len(topic_flow("cloud")) == 9
 
 
 def test_lineage_has_no_dangling_topics() -> None:
-    assert lineage.findings(lineage.build()) == []
+    # replenishment.requests is read by the replenishment consumer, which runs outside the
+    # connector configs this graph reads. Any other dangling topic is still a failure.
+    consumed_by_app = {"Topic `replenishment.requests` is produced but has no consumer in the checked-in configs."}
+    assert set(lineage.findings(lineage.build())) - consumed_by_app == set()

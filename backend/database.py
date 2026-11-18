@@ -52,6 +52,15 @@ async def get_serving_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+async def get_optional_serving_db() -> AsyncGenerator[AsyncSession | None, None]:
+    """Like get_serving_db, but yields None when no serving database is configured."""
+    if _ServingSession is None:
+        yield None
+        return
+    async with _ServingSession() as session:
+        yield session
+
+
 # ── Engine disposal (called from main.py lifespan) ────────────────────────────
 
 

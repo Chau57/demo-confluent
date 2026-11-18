@@ -40,6 +40,7 @@ $files = @(
     "jdbc-sink-customers.json", "jdbc-sink-products.json", "jdbc-sink-sales-orders.json",
     "jdbc-sink-sales-order-items.json", "jdbc-sink-sales-returns.json",
     "jdbc-sink-sales-return-items.json", "jdbc-sink-balances.json", "jdbc-sink-restocks.json",
+    "jdbc-sink-stock-transfers.json",
     "serving-sink-inventory-availability.json", "serving-sink-customer-loyalty.json",
     "serving-sink-low-stock-alerts.json"
 )

@@ -20,7 +20,8 @@ $requiredConnectors = @(
     "retailsync-jdbc-sink-sales-returns",
     "retailsync-jdbc-sink-sales-return-items",
     "retailsync-jdbc-sink-inventory-balances",
-    "retailsync-jdbc-sink-restocks"
+    "retailsync-jdbc-sink-restocks",
+    "retailsync-jdbc-sink-stock-transfers"
 )
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {

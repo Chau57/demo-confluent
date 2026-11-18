@@ -30,8 +30,12 @@ alembic upgrade head
 python db/seeds/seed.py
 ```
 
-The seed is repeatable and creates 3 stores, 200 products, 100 customers, and 600 opening
-balances. The React + TypeScript + Tailwind UI source is in `frontend/`; use `npm run dev` for
+The seed is repeatable and creates 3 stores and 1 distribution center (`DC-HCM`), 200 products,
+100 customers, and 800 opening balances. The distribution center holds 2,000 to 5,000 units per
+product and ships to stores through `/api/transfers`. On an existing database, apply
+`db/migrations/005_stock_transfers.sql` to both the source and the target database before
+re-seeding (`alembic upgrade head` does it for the source). The React + TypeScript + Tailwind UI
+source is in `frontend/`; use `npm run dev` for
 local UI development or `npm run build` for a production bundle.
 
 ## Python Kafka smoke test
@@ -75,18 +79,29 @@ the committed source WAL, and JDBC Sink materializes the replicated target indep
 | Transaction owner | FastAPI + PostgreSQL | Source tables and atomic inventory updates |
 | Source/master-data connector | Debezium Kafka Connect | Governed `retailsync.cdc.<table>` Avro envelopes |
 | Target materialization | JDBC Sink connector | Consumes Debezium CDC topics |
-| Real-time analytics | Flink SQL | Consumes `inventory.events` |
+| Real-time analytics | Flink SQL | Consumes `retailsync.cdc.*`; produces `inventory.availability`, `inventory.low_stock_alerts`, `customer.loyalty_scores`, `replenishment.requests` |
 
 ## Interfaces
 
 - Customer storefront: `http://localhost:8000/customer`
+- Pipeline demo dashboard: `http://localhost:8000/admin`
 - FastAPI documentation: `http://localhost:8000/docs`
 - Confluent Control Center: `http://localhost:9021`
 - Kafka Connect API: `http://localhost:8083`
 
+### Pipeline demo dashboard (`/admin`)
+
+Run a sale, restock or return and watch the same stock change arrive in three places: the
+**source** database (written by the API), the **replica** (Debezium → Kafka → JDBC sink) and
+**Flink availability** (Flink SQL → serving table). The page polls `GET /api/demo/comparison`,
+which is read-only, and shows per-copy lag measured from the browser clock after the source
+commit. The Debezium, Kafka and Flink nodes are marked as inferred because only the database
+copies can be read. It needs `SERVING_DB_URL` pointing at the target database; without it the
+page still works and reports the replica and Flink columns as not readable.
+
 ## CDC replication
 
-Debezium snapshots and tails the ten allowlisted RetailSync source/reference tables. Full
+Debezium snapshots and tails the eleven allowlisted RetailSync source/reference tables. Full
 Debezium envelopes are retained on compacted `retailsync.cdc.<table>` topics; JDBC sinks
 unwrap at the target boundary, upsert by Avro record key, and hard-delete on tombstones.
 See [the CDC contracts](docs/cdc-contracts.md) and [local operations](confluent/README.md).
@@ -241,14 +256,31 @@ CONFLUENT_TARGET_DB_URL=postgresql+asyncpg://retail_user:retail_pass@localhost:5
 
 ## Optional Flink path
 
-The stock-availability job consumes FastAPI business facts from
-`inventory.events`; the transform demos continue to consume raw CDC topics.
-Flink produces derived availability and low-stock topics and does not write the
-primary inventory state used by the storefront. Before the first deployment,
-run `confluent/scripts/bootstrap_flink.py` once to publish the current opening
-balances to `inventory.opening_balances.v2`. See
+The four Flink jobs in `confluent/flink/` (local) and `confluent/flink-cloud/` (Confluent
+Cloud) read the `retailsync.cdc.*` topics. They produce derived availability, low-stock,
+loyalty and replenishment topics and do not write the primary inventory state used by the
+storefront. The replenishment output, `replenishment.requests`, is read by
+`scripts/replenishment_consumer.py`, which opens stock transfers through `POST /api/transfers`
+(see "Replenishment demo" below). See
+[docs/architecture.md](docs/architecture.md),
 [confluent/README.md](confluent/README.md) and
 [specs/setup-flink-pipeline.md](specs/setup-flink-pipeline.md).
+
+### Replenishment demo
+
+With the stack and the four Flink jobs running, a store that falls to its low-stock threshold
+appears on `replenishment.requests`, and the consumer turns it into a transfer:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r scripts\requirements-kafka.txt
+# Kafka and Schema Registry settings come from infrastructure/.env
+.\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance          # keep running
+.\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance --once   # drain, then exit
+```
+
+Omit `--auto-advance` to leave transfers `REQUESTED` and ship them yourself with
+`POST /api/transfers/{id}/ship` and `/receive`. Once a transfer is received, the store balance
+rises, CDC carries it to Flink, and the request is withdrawn from the topic.
 
 ## Ports
 

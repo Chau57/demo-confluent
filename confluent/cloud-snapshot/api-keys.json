@@ -1,29 +1,65 @@
 ﻿[
   {
-    "key": "OZ6JPDVNAELC4FE6",
-    "description": "",
+    "key": "5W4WBIDKJZUY4RFV",
+    "description": "retailsync flink",
     "owner": "u-v1y3xxp",
     "owner_email": "chau.han.tran.vo@ibm.com",
     "resource_type": "flink-region",
     "resource": "aws.us-east-1",
-    "created": "2026-11-02T09:10:52Z"
+    "created": "2026-11-03T03:44:10Z"
   },
   {
-    "key": "TT3U7BKIAEMLCD5M",
-    "description": "retailsync schema registry",
+    "key": "CKGDKH3XFDEZAXSS",
+    "description": "retailsync connect (recreated)",
+    "owner": "u-v1y3xxp",
+    "owner_email": "chau.han.tran.vo@ibm.com",
+    "resource_type": "kafka",
+    "resource": "lkc-j577z02",
+    "created": "2026-11-16T04:32:35Z"
+  },
+  {
+    "key": "EW7WR7GDJD3CRSIH",
+    "description": "",
+    "owner": "sa-j82w31q",
+    "owner_email": "\u003cservice account\u003e",
+    "resource_type": "cloud",
+    "resource": "",
+    "created": "2026-11-17T03:25:47Z"
+  },
+  {
+    "key": "IZIRVGW64ULCMQIB",
+    "description": "retailsync schema registry (rotated 2026-11-04)",
     "owner": "u-v1y3xxp",
     "owner_email": "chau.han.tran.vo@ibm.com",
     "resource_type": "schema-registry",
     "resource": "lsrc-57ynxvg",
-    "created": "2026-11-02T09:36:20Z"
+    "created": "2026-11-04T13:58:37Z"
   },
   {
-    "key": "WMBDB5YY6ARR7FX3",
-    "description": "retailsync python smoke",
+    "key": "LCSZ7LVSXGZCVLKL",
+    "description": "retailsync schema registry (recreated)",
     "owner": "u-v1y3xxp",
     "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "kafka",
-    "resource": "lkc-k8wzmyv",
-    "created": "2026-11-02T09:28:42Z"
+    "resource_type": "schema-registry",
+    "resource": "lsrc-57ynxvg",
+    "created": "2026-11-16T04:33:38Z"
+  },
+  {
+    "key": "WJRPBLW6SH6I5PNU",
+    "description": "retailsync flink (recreated)",
+    "owner": "u-v1y3xxp",
+    "owner_email": "chau.han.tran.vo@ibm.com",
+    "resource_type": "flink-region",
+    "resource": "aws.us-east-1",
+    "created": "2026-11-16T04:33:45Z"
+  },
+  {
+    "key": "WNNMAOFVWURWEO7Q",
+    "description": "Prometheus Metrics API scraper",
+    "owner": "u-v1y3xxp",
+    "owner_email": "chau.han.tran.vo@ibm.com",
+    "resource_type": "cloud",
+    "resource": "",
+    "created": "2026-11-17T03:20:18Z"
   }
 ]

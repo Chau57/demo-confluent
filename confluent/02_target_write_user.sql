@@ -30,6 +30,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.customers,
   public.inventory_balances,
   public.restocks,
+  public.stock_transfers,
   public.sales_orders,
   public.sales_order_items,
   public.sales_returns,

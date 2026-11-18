@@ -19,7 +19,7 @@ def load_deploy_module():
 
 
 def topics(sql: str) -> set[str]:
-    return set(re.findall(r"`((?:retailsync\.cdc|inventory|customer)\.[a-z_]+)`", sql))
+    return set(re.findall(r"`((?:retailsync\.cdc|inventory|customer|replenishment)\.[a-z_]+)`", sql))
 
 
 def test_cloud_sql_mirrors_local_jobs_topic_for_topic() -> None:
@@ -51,6 +51,7 @@ def test_cloud_statement_names_are_stable() -> None:
         "retailsync-inventory-availability",
         "retailsync-low-stock-alerts",
         "retailsync-customer-loyalty",
+        "retailsync-replenishment-requests",
     ]
 
 

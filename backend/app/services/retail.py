@@ -8,16 +8,18 @@ from decimal import Decimal
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models import (
     Customer, IdempotencyKey, InventoryBalance, OrderStatusEnum, Product,
-    Restock, SalesOrder, SalesOrderItem, SalesReturn, SalesReturnItem, Store,
+    Restock, SalesOrder, SalesOrderItem, SalesReturn, SalesReturnItem, StockTransfer, Store,
 )
 from schemas import (
     CompleteOrderResponse, CreateOrderRequest, CreateReturnRequest,
-    OrderItemResponse, OrderResponse, RestockRequest, RestockResponse,
-    ReturnItemResponse, ReturnResponse,
+    CreateTransferRequest, OrderItemResponse, OrderResponse, RestockRequest,
+    RestockResponse, ReturnItemResponse, ReturnResponse, TransferResponse,
 )
 
 
@@ -54,6 +56,16 @@ class InsufficientStockError(RetailError):
 class ReturnExceedsPurchasedError(RetailError):
     code = "RETURN_EXCEEDS_PURCHASED"
     status_code = 422
+
+
+class TransferAlreadyOpenError(RetailError):
+    code = "TRANSFER_ALREADY_OPEN"
+    status_code = 409
+
+
+class InvalidTransferStateError(RetailError):
+    code = "TRANSFER_INVALID_STATE"
+    status_code = 409
 
 
 def _hash(request: BaseModel | dict) -> str:
@@ -133,7 +145,7 @@ async def create_order(
             order = await session.get(SalesOrder, previous.result_id)
             return await _order_response(session, order, replayed=True)
         store = await session.get(Store, request.store_id)
-        if not store or not store.active:
+        if not store or not store.active or store.node_type != "STORE":
             raise NotFoundError("Active store not found", {"store_id": str(request.store_id)})
         if request.customer_id:
             customer = await session.get(Customer, request.customer_id)
@@ -351,4 +363,192 @@ async def create_return(
             return_id=sale_return.return_id, order_id=order_id, refund_total_vnd=total,
             created_at=now, items=response_items,
         )
+    return response
+
+
+# ── Distribution center -> store transfers ──────────────────────────────────
+
+def _transfer_response(transfer: StockTransfer, replayed: bool = False) -> TransferResponse:
+    return TransferResponse(
+        transfer_id=transfer.transfer_id, from_node_id=transfer.from_node_id,
+        to_node_id=transfer.to_node_id, product_id=transfer.product_id,
+        quantity=transfer.quantity, status=transfer.status, version=transfer.version,
+        requested_at=transfer.requested_at, shipped_at=transfer.shipped_at,
+        received_at=transfer.received_at, replayed=replayed,
+    )
+
+
+async def _locked_transfer(session: AsyncSession, transfer_id: uuid.UUID) -> StockTransfer:
+    transfer = (await session.execute(
+        select(StockTransfer).where(StockTransfer.transfer_id == transfer_id).with_for_update()
+    )).scalar_one_or_none()
+    if not transfer:
+        raise NotFoundError("Transfer not found", {"transfer_id": str(transfer_id)})
+    return transfer
+
+
+async def get_transfer(session: AsyncSession, transfer_id: uuid.UUID) -> TransferResponse:
+    transfer = await session.get(StockTransfer, transfer_id)
+    if not transfer:
+        raise NotFoundError("Transfer not found", {"transfer_id": str(transfer_id)})
+    return _transfer_response(transfer)
+
+
+async def list_transfers(
+    session: AsyncSession, status: str | None = None, to_node_id: uuid.UUID | None = None,
+    limit: int = 100,
+) -> list[TransferResponse]:
+    stmt = select(StockTransfer)
+    if status:
+        stmt = stmt.where(StockTransfer.status == status)
+    if to_node_id:
+        stmt = stmt.where(StockTransfer.to_node_id == to_node_id)
+    stmt = stmt.order_by(StockTransfer.requested_at.desc()).limit(limit)
+    return [_transfer_response(row) for row in (await session.execute(stmt)).scalars().all()]
+
+
+async def request_transfer(
+    session: AsyncSession, request: CreateTransferRequest, key: str
+) -> TransferResponse:
+    """Open a REQUESTED transfer from a distribution center to a store. Stock does not move yet."""
+    request_hash = _hash(request)
+    async with session.begin():
+        previous = await _idempotency(session, "create-transfer", key, request_hash)
+        if previous:
+            return _transfer_response(await session.get(StockTransfer, previous.result_id), True)
+        source = await session.get(Store, request.from_node_id)
+        if not source or not source.active or source.node_type != "DC":
+            raise NotFoundError("Active distribution center not found", {"from_node_id": str(request.from_node_id)})
+        destination = await session.get(Store, request.to_node_id)
+        if not destination or not destination.active or destination.node_type != "STORE":
+            raise NotFoundError("Active store not found", {"to_node_id": str(request.to_node_id)})
+        product = await session.get(Product, request.product_id)
+        if not product or not product.active:
+            raise NotFoundError("Active product not found", {"product_id": str(request.product_id)})
+        open_transfer = (await session.execute(
+            select(StockTransfer.transfer_id).where(
+                StockTransfer.to_node_id == request.to_node_id,
+                StockTransfer.product_id == request.product_id,
+                StockTransfer.status.in_(("REQUESTED", "SHIPPED")),
+            )
+        )).scalar_one_or_none()
+        if open_transfer:
+            raise TransferAlreadyOpenError(
+                "An open transfer already exists for this store and product",
+                {"transfer_id": str(open_transfer)},
+            )
+        now = datetime.now(timezone.utc)
+        transfer = StockTransfer(
+            transfer_id=uuid.uuid4(), from_node_id=request.from_node_id, to_node_id=request.to_node_id,
+            product_id=request.product_id, quantity=request.quantity, status="REQUESTED",
+            idempotency_key=key, version=1, requested_at=now, updated_at=now,
+        )
+        session.add(transfer)
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            # Two requests raced past the check above; the partial unique index decides.
+            if "uq_open_transfer_per_store_product" in str(exc.orig):
+                raise TransferAlreadyOpenError("An open transfer already exists for this store and product") from exc
+            raise
+        _record_key(session, "create-transfer", key, request_hash, "transfer", transfer.transfer_id)
+        response = _transfer_response(transfer)
+    return response
+
+
+async def ship_transfer(session: AsyncSession, transfer_id: uuid.UUID, key: str) -> TransferResponse:
+    """REQUESTED -> SHIPPED. Takes the stock out of the distribution center; it is now in transit."""
+    request_hash = _hash({"transfer_id": str(transfer_id)})
+    async with session.begin():
+        previous = await _idempotency(session, "ship-transfer", key, request_hash)
+        if previous:
+            return _transfer_response(await session.get(StockTransfer, previous.result_id), True)
+        transfer = await _locked_transfer(session, transfer_id)
+        if transfer.status != "REQUESTED":
+            raise InvalidTransferStateError(
+                "Only a REQUESTED transfer can be shipped", {"status": transfer.status},
+            )
+        balance = (await session.execute(
+            select(InventoryBalance).where(
+                InventoryBalance.store_id == transfer.from_node_id,
+                InventoryBalance.product_id == transfer.product_id,
+            ).with_for_update()
+        )).scalar_one_or_none()
+        if not balance:
+            raise NotFoundError("Inventory balance not found", {"product_id": str(transfer.product_id)})
+        if balance.quantity < transfer.quantity:
+            raise InsufficientStockError(
+                "Insufficient stock", {
+                    "product_id": str(transfer.product_id), "available": balance.quantity,
+                    "requested": transfer.quantity,
+                },
+            )
+        now = datetime.now(timezone.utc)
+        balance.quantity -= transfer.quantity
+        balance.version += 1
+        balance.updated_at = now
+        transfer.status = "SHIPPED"
+        transfer.shipped_at = now
+        transfer.version += 1
+        transfer.updated_at = now
+        _record_key(session, "ship-transfer", key, request_hash, "transfer", transfer.transfer_id)
+        response = _transfer_response(transfer)
+    return response
+
+
+async def receive_transfer(session: AsyncSession, transfer_id: uuid.UUID, key: str) -> TransferResponse:
+    """SHIPPED -> RECEIVED. Adds the in-transit stock to the destination store."""
+    request_hash = _hash({"transfer_id": str(transfer_id)})
+    async with session.begin():
+        previous = await _idempotency(session, "receive-transfer", key, request_hash)
+        if previous:
+            return _transfer_response(await session.get(StockTransfer, previous.result_id), True)
+        transfer = await _locked_transfer(session, transfer_id)
+        if transfer.status != "SHIPPED":
+            raise InvalidTransferStateError(
+                "Only a SHIPPED transfer can be received", {"status": transfer.status},
+            )
+        # A store may not have a balance row for this product yet. Stock in transit must never be lost.
+        await session.execute(
+            pg_insert(InventoryBalance)
+            .values(store_id=transfer.to_node_id, product_id=transfer.product_id, quantity=0, version=1)
+            .on_conflict_do_nothing(index_elements=["store_id", "product_id"])
+        )
+        balance = (await session.execute(
+            select(InventoryBalance).where(
+                InventoryBalance.store_id == transfer.to_node_id,
+                InventoryBalance.product_id == transfer.product_id,
+            ).with_for_update().execution_options(populate_existing=True)
+        )).scalar_one()
+        now = datetime.now(timezone.utc)
+        balance.quantity += transfer.quantity
+        balance.version += 1
+        balance.updated_at = now
+        transfer.status = "RECEIVED"
+        transfer.received_at = now
+        transfer.version += 1
+        transfer.updated_at = now
+        _record_key(session, "receive-transfer", key, request_hash, "transfer", transfer.transfer_id)
+        response = _transfer_response(transfer)
+    return response
+
+
+async def cancel_transfer(session: AsyncSession, transfer_id: uuid.UUID, key: str) -> TransferResponse:
+    """REQUESTED -> CANCELLED. A shipped transfer cannot be cancelled because the stock already left."""
+    request_hash = _hash({"transfer_id": str(transfer_id)})
+    async with session.begin():
+        previous = await _idempotency(session, "cancel-transfer", key, request_hash)
+        if previous:
+            return _transfer_response(await session.get(StockTransfer, previous.result_id), True)
+        transfer = await _locked_transfer(session, transfer_id)
+        if transfer.status != "REQUESTED":
+            raise InvalidTransferStateError(
+                "Only a REQUESTED transfer can be cancelled", {"status": transfer.status},
+            )
+        now = datetime.now(timezone.utc)
+        transfer.status = "CANCELLED"
+        transfer.version += 1
+        transfer.updated_at = now
+        _record_key(session, "cancel-transfer", key, request_hash, "transfer", transfer.transfer_id)
+        response = _transfer_response(transfer)
     return response

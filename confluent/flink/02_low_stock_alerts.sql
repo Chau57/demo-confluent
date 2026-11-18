@@ -55,7 +55,9 @@ CREATE TABLE IF NOT EXISTS low_stock_alerts_sink (
     'key.format' = 'avro-confluent',
     'key.avro-confluent.url' = 'http://schema-registry:8081',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = 'http://schema-registry:8081'
+    'value.avro-confluent.url' = 'http://schema-registry:8081',
+    'sink.buffer-flush.max-rows' = '1',
+    'sink.buffer-flush.interval' = '100ms'
 );
 
 INSERT INTO low_stock_alerts_sink

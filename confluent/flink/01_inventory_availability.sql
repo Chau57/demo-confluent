@@ -54,7 +54,9 @@ CREATE TABLE IF NOT EXISTS inventory_availability_sink (
     'key.format' = 'avro-confluent',
     'key.avro-confluent.url' = 'http://schema-registry:8081',
     'value.format' = 'avro-confluent',
-    'value.avro-confluent.url' = 'http://schema-registry:8081'
+    'value.avro-confluent.url' = 'http://schema-registry:8081',
+    'sink.buffer-flush.max-rows' = '1',
+    'sink.buffer-flush.interval' = '100ms'
 );
 
 INSERT INTO inventory_availability_sink

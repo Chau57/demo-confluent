@@ -11,6 +11,8 @@
     "insert.mode": "upsert",
     "pk.mode": "record_key",
     "pk.fields": "alert_id",
+    "batch.size": "1",
+    "consumer.override.fetch.min.bytes": "1",
     "delete.enabled": "true",
     "auto.create": "false",
     "auto.evolve": "false",

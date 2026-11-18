@@ -20,6 +20,7 @@ services:
       - pg_source_data:/var/lib/postgresql/data
       - ./db/migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql
       - ./db/migrations/003_transform_source.sql:/docker-entrypoint-initdb.d/003_transform_source.sql
+      - ./db/migrations/005_stock_transfers.sql:/docker-entrypoint-initdb.d/005_stock_transfers.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_source"]
       interval: 10s
@@ -91,6 +92,7 @@ services:
       - ./db/migrations/002_target_replicated_at.sql:/docker-entrypoint-initdb.d/002_target_replicated_at.sql
       - ./db/migrations/003_transform_target.sql:/docker-entrypoint-initdb.d/003_transform_target.sql
       - ./db/migrations/004_serving_schema.sql:/docker-entrypoint-initdb.d/004_serving_schema.sql
+      - ./db/migrations/005_stock_transfers.sql:/docker-entrypoint-initdb.d/005_stock_transfers.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_confluent_target"]
       interval: 10s

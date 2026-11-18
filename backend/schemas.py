@@ -38,6 +38,7 @@ class StoreResponse(BaseModel):
     code: str
     name: str
     location: str | None
+    node_type: str = "STORE"
     active: bool
     model_config = {"from_attributes": True}
 
@@ -124,6 +125,34 @@ class RestockResponse(BaseModel):
     replayed: bool = False
 
 
+class CreateTransferRequest(BaseModel):
+    from_node_id: uuid.UUID
+    to_node_id: uuid.UUID
+    product_id: uuid.UUID
+    quantity: PositiveQty
+
+    @model_validator(mode="after")
+    def nodes_differ(self) -> "CreateTransferRequest":
+        if self.from_node_id == self.to_node_id:
+            raise ValueError("from_node_id and to_node_id must differ")
+        return self
+
+
+class TransferResponse(BaseModel):
+    transfer_id: uuid.UUID
+    from_node_id: uuid.UUID
+    to_node_id: uuid.UUID
+    product_id: uuid.UUID
+    quantity: int
+    status: str
+    version: int
+    requested_at: datetime
+    shipped_at: datetime | None = None
+    received_at: datetime | None = None
+    replayed: bool = False
+    model_config = {"from_attributes": True}
+
+
 class ReturnItemRequest(BaseModel):
     order_item_id: uuid.UUID
     quantity: PositiveQty
@@ -189,3 +218,55 @@ class LowStockAlertResponse(BaseModel):
     alert_time: datetime
     consistency: str = "eventual"
     model_config = {"from_attributes": True}
+
+
+class SourceView(BaseModel):
+    quantity: int
+    version: int
+    updated_at: datetime
+
+
+class ReplicaView(BaseModel):
+    quantity: int
+    version: int
+
+
+class ServingView(BaseModel):
+    quantity: int
+    status: str
+    source_version: int
+    as_of: datetime
+
+
+class ComparisonRow(BaseModel):
+    product_id: uuid.UUID
+    sku: str
+    name: str
+    source: SourceView
+    replica: ReplicaView | None = None
+    serving: ServingView | None = None
+    replica_ok: bool | None = None
+    serving_ok: bool | None = None
+
+
+class ComparisonSummary(BaseModel):
+    rows: int
+    source_units: int
+    replica_synced: int | None = None
+    serving_synced: int | None = None
+    fully_synced: int | None = None
+
+
+class ComparisonLayers(BaseModel):
+    """Which downstream layers could be read. A False value means "not observable now"."""
+    replica: bool
+    serving: bool
+
+
+class InventoryComparisonResponse(BaseModel):
+    store_id: uuid.UUID
+    generated_at: datetime
+    layers: ComparisonLayers
+    summary: ComparisonSummary
+    rows: list[ComparisonRow]
+

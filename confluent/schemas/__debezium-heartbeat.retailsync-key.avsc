@@ -8,5 +8,6 @@
       "type": "string"
     }
   ],
+  "connect.version": 1,
   "connect.name": "io.debezium.connector.common.ServerNameKey"
 }

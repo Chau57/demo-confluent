@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate and register Schema Registry contracts for every RetailSync topic.
 
-Covers the ten CDC topics, the Debezium heartbeat topic, the three Kafka Connect
+Covers the eleven CDC topics, the Debezium heartbeat topic, the three Kafka Connect
 internal topics and the Python smoke topic. Per docs/architecture.md and
 docs/cdc-contracts.md, CDC topics carry the full Debezium envelope (Flink reads them with
 debezium-avro-confluent; JDBC sinks unwrap at the consumer boundary). Schemas follow what
@@ -78,6 +78,8 @@ CDC_TABLES: dict[str, dict[str, Any]] = {
             ("location", "text", True, None),
             ("active", "bool", False, True),
             ("created_at", "ts", False, DB_DEFAULT),
+            # Added by db/migrations/005_stock_transfers.sql, so it sits after created_at.
+            ("node_type", "text", False, "STORE"),
         ],
     },
     "customers": {
@@ -114,6 +116,23 @@ CDC_TABLES: dict[str, dict[str, Any]] = {
             ("return_id", "uuid", True, None),
             ("occurred_at", "ts", False, DB_DEFAULT),
             ("created_at", "ts", False, DB_DEFAULT),
+        ],
+    },
+    "stock_transfers": {
+        "key": ["transfer_id"],
+        "columns": [
+            ("transfer_id", "uuid", False, DB_DEFAULT),
+            ("from_node_id", "uuid", False, None),
+            ("to_node_id", "uuid", False, None),
+            ("product_id", "uuid", False, None),
+            ("quantity", "int", False, None),
+            ("status", "text", False, "REQUESTED"),
+            ("idempotency_key", "text", False, None),
+            ("version", "long", False, 1),
+            ("requested_at", "ts", False, DB_DEFAULT),
+            ("shipped_at", "ts", True, None),
+            ("received_at", "ts", True, None),
+            ("updated_at", "ts", False, DB_DEFAULT),
         ],
     },
     "sales_orders": {

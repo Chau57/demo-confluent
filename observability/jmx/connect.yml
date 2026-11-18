@@ -1,0 +1,32 @@
+---
+# Prometheus JMX exporter rules for the Kafka Connect worker.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  # Task state is a string attribute (running/paused/failed/...): expose it as a labelled 1.
+  - pattern: 'kafka.connect<type=connector-task-metrics, connector=(.+), task=(.+)><>status: (.+)'
+    name: kafka_connect_task_status
+    value: 1
+    type: GAUGE
+    labels:
+      connector: "$1"
+      task: "$2"
+      status: "$3"
+  - pattern: 'kafka.connect<type=connector-metrics, connector=(.+)><>status: (.+)'
+    name: kafka_connect_connector_status
+    value: 1
+    type: GAUGE
+    labels:
+      connector: "$1"
+      status: "$2"
+  # Per-task producer/consumer side metrics (source-task-metrics, sink-task-metrics, ...).
+  - pattern: 'kafka.connect<type=(.+)-metrics, connector=(.+), task=(.+)><>([^:]+):.*'
+    name: kafka_connect_$1_$4
+    type: GAUGE
+    labels:
+      connector: "$2"
+      task: "$3"
+  # Worker level metrics (task counts, connector counts, rebalances).
+  - pattern: 'kafka.connect<type=connect-worker-metrics><>([^:]+):.*'
+    name: kafka_connect_worker_$1
+    type: GAUGE

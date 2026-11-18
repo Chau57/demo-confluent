@@ -11,8 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_source_db
+from app.services import retail
 from models import InventoryBalance, Product, Store
-from schemas import InventoryBalanceResponse
+from schemas import (
+    CreateOrderRequest, InventoryBalanceResponse, OrderItemRequest,
+)
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
@@ -52,3 +55,30 @@ async def list_inventory(
     result = await db.execute(stmt)
     rows = result.mappings().all()
     return [InventoryBalanceResponse(**row) for row in rows]
+
+
+@router.post("/checkout", summary="Storefront quick checkout", tags=["Inventory", "Orders"])
+async def checkout(
+    body: dict,
+    db: AsyncSession = Depends(get_source_db),
+):
+    """Storefront atomic checkout: creates and completes a sales order in one call."""
+    store_id = uuid.UUID(str(body["store_id"]))
+    customer_id = uuid.UUID(str(body["customer_id"])) if body.get("customer_id") else None
+    op_id = body.get("operation_id") or str(uuid.uuid4())
+    items = [
+        OrderItemRequest(product_id=uuid.UUID(str(it["product_id"])), quantity=int(it["quantity"]))
+        for it in body.get("items", [])
+    ]
+    create_req = CreateOrderRequest(store_id=store_id, customer_id=customer_id, items=items)
+    order = await retail.create_order(db, create_req, f"{op_id}:create")
+    completed = await retail.complete_order(db, order.order_id, f"{op_id}:complete")
+    return {
+        "order_id": str(completed.order_id),
+        "store_id": str(completed.store_id),
+        "total_vnd": float(completed.total_vnd),
+        "lines": [
+            {"product_id": str(item.product_id), "quantity": item.quantity}
+            for item in completed.items
+        ],
+    }

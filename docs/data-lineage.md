@@ -23,9 +23,11 @@ flowchart LR
     job_Flink_Cloud_retailsync_customer_loyalty[/"Flink Cloud retailsync-customer-loyalty"/]
     job_Flink_Cloud_retailsync_inventory_availability[/"Flink Cloud retailsync-inventory-availability"/]
     job_Flink_Cloud_retailsync_low_stock_alerts[/"Flink Cloud retailsync-low-stock-alerts"/]
+    job_Flink_Cloud_retailsync_replenishment_requests[/"Flink Cloud retailsync-replenishment-requests"/]
     topic_customer_loyalty_scores(["customer.loyalty_scores"])
     topic_inventory_availability(["inventory.availability"])
     topic_inventory_low_stock_alerts(["inventory.low_stock_alerts"])
+    topic_replenishment_requests(["replenishment.requests"])
     topic_retailsync_cdc____CDC_topics_(["retailsync.cdc.* (CDC topics)"])
     db_Source_PostgreSQL -->|"WAL (pgoutput)"| connector_retailsync_debezium_reference
     connector_retailsync_debezium_reference -->|"Avro envelope"| topic_retailsync_cdc____CDC_topics_
@@ -45,6 +47,8 @@ flowchart LR
     job_Flink_Cloud_retailsync_low_stock_alerts --> topic_inventory_low_stock_alerts
     topic_retailsync_cdc____CDC_topics_ --> job_Flink_Cloud_retailsync_customer_loyalty
     job_Flink_Cloud_retailsync_customer_loyalty --> topic_customer_loyalty_scores
+    topic_retailsync_cdc____CDC_topics_ --> job_Flink_Cloud_retailsync_replenishment_requests
+    job_Flink_Cloud_retailsync_replenishment_requests --> topic_replenishment_requests
     db_Replica___serving_PostgreSQL -->|"read"| api_Derived_read_endpoints__serving_py_
     api_FastAPI_write_API -->|"atomic txn"| db_Source_PostgreSQL
 ```
@@ -68,6 +72,7 @@ flowchart LR
     connector_retailsync_jdbc_sink_sales_orders{{"retailsync-jdbc-sink-sales-orders"}}
     connector_retailsync_jdbc_sink_sales_return_items{{"retailsync-jdbc-sink-sales-return-items"}}
     connector_retailsync_jdbc_sink_sales_returns{{"retailsync-jdbc-sink-sales-returns"}}
+    connector_retailsync_jdbc_sink_stock_transfers{{"retailsync-jdbc-sink-stock-transfers"}}
     connector_retailsync_jdbc_sink_stores{{"retailsync-jdbc-sink-stores"}}
     connector_retailsync_serving_sink_customer_loyalty{{"retailsync-serving-sink-customer-loyalty"}}
     connector_retailsync_serving_sink_inventory_availability{{"retailsync-serving-sink-inventory-availability"}}
@@ -77,6 +82,7 @@ flowchart LR
     job_Flink_Cloud_retailsync_customer_loyalty[/"Flink Cloud retailsync-customer-loyalty"/]
     job_Flink_Cloud_retailsync_inventory_availability[/"Flink Cloud retailsync-inventory-availability"/]
     job_Flink_Cloud_retailsync_low_stock_alerts[/"Flink Cloud retailsync-low-stock-alerts"/]
+    job_Flink_Cloud_retailsync_replenishment_requests[/"Flink Cloud retailsync-replenishment-requests"/]
     table_source_categories["categories"]
     table_source_customers["customers"]
     table_source_inventory_balances["inventory_balances"]
@@ -86,6 +92,7 @@ flowchart LR
     table_source_sales_orders["sales_orders"]
     table_source_sales_return_items["sales_return_items"]
     table_source_sales_returns["sales_returns"]
+    table_source_stock_transfers["stock_transfers"]
     table_source_stores["stores"]
     table_target_categories["categories"]
     table_target_customer_loyalty_accounts["customer_loyalty_accounts"]
@@ -99,10 +106,12 @@ flowchart LR
     table_target_sales_orders["sales_orders"]
     table_target_sales_return_items["sales_return_items"]
     table_target_sales_returns["sales_returns"]
+    table_target_stock_transfers["stock_transfers"]
     table_target_stores["stores"]
     topic_customer_loyalty_scores(["customer.loyalty_scores"])
     topic_inventory_availability(["inventory.availability"])
     topic_inventory_low_stock_alerts(["inventory.low_stock_alerts"])
+    topic_replenishment_requests(["replenishment.requests"])
     topic_retailsync_cdc_categories(["retailsync.cdc.categories"])
     topic_retailsync_cdc_customers(["retailsync.cdc.customers"])
     topic_retailsync_cdc_inventory_balances(["retailsync.cdc.inventory_balances"])
@@ -112,6 +121,7 @@ flowchart LR
     topic_retailsync_cdc_sales_orders(["retailsync.cdc.sales_orders"])
     topic_retailsync_cdc_sales_return_items(["retailsync.cdc.sales_return_items"])
     topic_retailsync_cdc_sales_returns(["retailsync.cdc.sales_returns"])
+    topic_retailsync_cdc_stock_transfers(["retailsync.cdc.stock_transfers"])
     topic_retailsync_cdc_stores(["retailsync.cdc.stores"])
     db_Source_PostgreSQL -->|"WAL (pgoutput)"| connector_retailsync_debezium_reference
     db_Source_PostgreSQL --> table_source_categories
@@ -133,6 +143,9 @@ flowchart LR
     db_Source_PostgreSQL --> table_source_restocks
     table_source_restocks --> connector_retailsync_debezium_transactions
     connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_restocks
+    db_Source_PostgreSQL --> table_source_stock_transfers
+    table_source_stock_transfers --> connector_retailsync_debezium_transactions
+    connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_stock_transfers
     db_Source_PostgreSQL --> table_source_sales_orders
     table_source_sales_orders --> connector_retailsync_debezium_transactions
     connector_retailsync_debezium_transactions -->|"Avro envelope"| topic_retailsync_cdc_sales_orders
@@ -172,6 +185,9 @@ flowchart LR
     topic_retailsync_cdc_sales_returns -->|"upsert"| connector_retailsync_jdbc_sink_sales_returns
     connector_retailsync_jdbc_sink_sales_returns --> table_target_sales_returns
     table_target_sales_returns --> db_Replica___serving_PostgreSQL
+    topic_retailsync_cdc_stock_transfers -->|"upsert"| connector_retailsync_jdbc_sink_stock_transfers
+    connector_retailsync_jdbc_sink_stock_transfers --> table_target_stock_transfers
+    table_target_stock_transfers --> db_Replica___serving_PostgreSQL
     topic_retailsync_cdc_stores -->|"upsert"| connector_retailsync_jdbc_sink_stores
     connector_retailsync_jdbc_sink_stores --> table_target_stores
     table_target_stores --> db_Replica___serving_PostgreSQL
@@ -193,6 +209,10 @@ flowchart LR
     topic_retailsync_cdc_sales_returns --> job_Flink_Cloud_retailsync_customer_loyalty
     topic_retailsync_cdc_sales_orders --> job_Flink_Cloud_retailsync_customer_loyalty
     job_Flink_Cloud_retailsync_customer_loyalty --> topic_customer_loyalty_scores
+    topic_retailsync_cdc_inventory_balances --> job_Flink_Cloud_retailsync_replenishment_requests
+    topic_retailsync_cdc_stores --> job_Flink_Cloud_retailsync_replenishment_requests
+    topic_retailsync_cdc_products --> job_Flink_Cloud_retailsync_replenishment_requests
+    job_Flink_Cloud_retailsync_replenishment_requests --> topic_replenishment_requests
     table_target_inventory_availability -->|"read"| api_GET__api_inventory_availability
     table_target_customer_loyalty_accounts -->|"read"| api_GET__api_customers__customer_id__loyalty
     table_target_low_stock_alerts -->|"read"| api_GET__api_inventory_alerts
@@ -225,6 +245,7 @@ flowchart LR
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_orders` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_return_items` | Avro envelope |
 | connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.sales_returns` | Avro envelope |
+| connector: `retailsync-debezium-transactions` | topic: `retailsync.cdc.stock_transfers` | Avro envelope |
 | connector: `retailsync-jdbc-sink-categories` | table: `target.categories` |  |
 | connector: `retailsync-jdbc-sink-customers` | table: `target.customers` |  |
 | connector: `retailsync-jdbc-sink-inventory-balances` | table: `target.inventory_balances` |  |
@@ -234,6 +255,7 @@ flowchart LR
 | connector: `retailsync-jdbc-sink-sales-orders` | table: `target.sales_orders` |  |
 | connector: `retailsync-jdbc-sink-sales-return-items` | table: `target.sales_return_items` |  |
 | connector: `retailsync-jdbc-sink-sales-returns` | table: `target.sales_returns` |  |
+| connector: `retailsync-jdbc-sink-stock-transfers` | table: `target.stock_transfers` |  |
 | connector: `retailsync-jdbc-sink-stores` | table: `target.stores` |  |
 | connector: `retailsync-serving-sink-customer-loyalty` | table: `target.customer_loyalty_accounts` |  |
 | connector: `retailsync-serving-sink-inventory-availability` | table: `target.inventory_availability` |  |
@@ -249,10 +271,12 @@ flowchart LR
 | db: `Source PostgreSQL` | table: `source.sales_orders` |  |
 | db: `Source PostgreSQL` | table: `source.sales_return_items` |  |
 | db: `Source PostgreSQL` | table: `source.sales_returns` |  |
+| db: `Source PostgreSQL` | table: `source.stock_transfers` |  |
 | db: `Source PostgreSQL` | table: `source.stores` |  |
 | job: `Flink Cloud retailsync-customer-loyalty` | topic: `customer.loyalty_scores` |  |
 | job: `Flink Cloud retailsync-inventory-availability` | topic: `inventory.availability` |  |
 | job: `Flink Cloud retailsync-low-stock-alerts` | topic: `inventory.low_stock_alerts` |  |
+| job: `Flink Cloud retailsync-replenishment-requests` | topic: `replenishment.requests` |  |
 | table: `source.categories` | connector: `retailsync-debezium-reference` |  |
 | table: `source.customers` | connector: `retailsync-debezium-reference` |  |
 | table: `source.inventory_balances` | connector: `retailsync-debezium-transactions` |  |
@@ -262,6 +286,7 @@ flowchart LR
 | table: `source.sales_orders` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.sales_return_items` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.sales_returns` | connector: `retailsync-debezium-transactions` |  |
+| table: `source.stock_transfers` | connector: `retailsync-debezium-transactions` |  |
 | table: `source.stores` | connector: `retailsync-debezium-reference` |  |
 | table: `target.categories` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.customer_loyalty_accounts` | api: `GET /api/customers/{customer_id}/loyalty` | read |
@@ -278,6 +303,7 @@ flowchart LR
 | table: `target.sales_orders` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.sales_return_items` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.sales_returns` | db: `Replica + serving PostgreSQL` |  |
+| table: `target.stock_transfers` | db: `Replica + serving PostgreSQL` |  |
 | table: `target.stores` | db: `Replica + serving PostgreSQL` |  |
 | topic: `customer.loyalty_scores` | connector: `retailsync-serving-sink-customer-loyalty` | upsert |
 | topic: `inventory.availability` | connector: `retailsync-serving-sink-inventory-availability` | upsert |
@@ -287,9 +313,11 @@ flowchart LR
 | topic: `retailsync.cdc.inventory_balances` | connector: `retailsync-jdbc-sink-inventory-balances` | upsert |
 | topic: `retailsync.cdc.inventory_balances` | job: `Flink Cloud retailsync-inventory-availability` |  |
 | topic: `retailsync.cdc.inventory_balances` | job: `Flink Cloud retailsync-low-stock-alerts` |  |
+| topic: `retailsync.cdc.inventory_balances` | job: `Flink Cloud retailsync-replenishment-requests` |  |
 | topic: `retailsync.cdc.products` | connector: `retailsync-jdbc-sink-products` | upsert |
 | topic: `retailsync.cdc.products` | job: `Flink Cloud retailsync-inventory-availability` |  |
 | topic: `retailsync.cdc.products` | job: `Flink Cloud retailsync-low-stock-alerts` |  |
+| topic: `retailsync.cdc.products` | job: `Flink Cloud retailsync-replenishment-requests` |  |
 | topic: `retailsync.cdc.restocks` | connector: `retailsync-jdbc-sink-restocks` | upsert |
 | topic: `retailsync.cdc.sales_order_items` | connector: `retailsync-jdbc-sink-sales-order-items` | upsert |
 | topic: `retailsync.cdc.sales_orders` | connector: `retailsync-jdbc-sink-sales-orders` | upsert |
@@ -297,8 +325,10 @@ flowchart LR
 | topic: `retailsync.cdc.sales_return_items` | connector: `retailsync-jdbc-sink-sales-return-items` | upsert |
 | topic: `retailsync.cdc.sales_returns` | connector: `retailsync-jdbc-sink-sales-returns` | upsert |
 | topic: `retailsync.cdc.sales_returns` | job: `Flink Cloud retailsync-customer-loyalty` |  |
+| topic: `retailsync.cdc.stock_transfers` | connector: `retailsync-jdbc-sink-stock-transfers` | upsert |
 | topic: `retailsync.cdc.stores` | connector: `retailsync-jdbc-sink-stores` | upsert |
+| topic: `retailsync.cdc.stores` | job: `Flink Cloud retailsync-replenishment-requests` |  |
 
 ## Findings
 
-- No dangling topics.
+- Topic `replenishment.requests` is produced but has no consumer in the checked-in configs.

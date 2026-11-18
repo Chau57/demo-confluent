@@ -31,21 +31,29 @@ flowchart LR
     JS --> REP[(PostgreSQL replica)]
     K --> FI[Flink inventory]
     K --> FL[Flink loyalty]
+    K --> FR[Flink replenishment]
     FI --> DK[(Derived Kafka topics)]
     FL --> DK
+    FR --> RQ[(replenishment.requests)]
     DK --> SW[Idempotent serving sink]
     SW --> SERV[(PostgreSQL serving)]
     SERV -->|eventual reads| API
 ```
+
+`replenishment.requests` is drawn separately because it has no serving sink. It is read by
+`scripts/replenishment_consumer.py`. See
+[Stock transfers and replenishment](#stock-transfers-and-replenishment).
 
 ## Ownership and consistency
 
 | Data | Authoritative writer | Consistency | CDC input |
 |---|---|---|---|
 | Catalog, customers, orders, returns, inventory, restocks | FastAPI transaction | Strong/ACID | Yes, explicit allowlist |
+| Stores and distribution centers (`stores.node_type`), stock transfers | FastAPI transaction | Strong/ACID | Yes, explicit allowlist |
 | Replica tables | JDBC Sink | Eventual | No |
 | Inventory availability and alerts | Flink, via serving sink | Eventual | No |
 | Loyalty totals, tiers, and point history | Flink, via serving sink | Eventual | No |
+| Replenishment requests (`replenishment.requests`) | Flink, Kafka topic only | Eventual | No |
 
 FastAPI validates stock only against the source database. Checkout, restock, and return lock
 source rows and commit without waiting for Kafka, connectors, Flink, or serving storage.
@@ -69,9 +77,47 @@ sinks. No implementation assumes CDC is append-only or globally ordered across t
 - Python Kafka utilities use Confluent's `confluent-kafka` client. They follow explicit
   delivery confirmation, consumer groups, bounded polling, and deterministic cleanup.
 - JDBC Sink replicates source tables independently of Flink.
-- Flink computes inventory and loyalty outcomes from CDC/upsert state.
+- Flink computes inventory, loyalty and replenishment outcomes from CDC/upsert state.
 - The serving sink materializes Flink outputs without reimplementing analytical rules.
 - Replica and serving databases have no CDC publication, preventing feedback loops.
+
+## Stock transfers and replenishment
+
+Stock moves from a distribution center (`stores.node_type = 'DC'`) to a selling store
+(`'STORE'`) through `stock_transfers`, which goes `REQUESTED` → `SHIPPED` → `RECEIVED` (or
+`REQUESTED` → `CANCELLED`). Transfers are not sales: they carry no price and never create
+`sales_orders` rows. Shipping takes stock out of the DC balance and receiving adds it to the
+store balance, each in one transaction with the status change. `stock_transfers` is a CDC
+table like the others and is replicated by its own JDBC sink.
+
+```mermaid
+flowchart LR
+    SRC[(source: inventory_balances, stores, products)] -->|Debezium| K[retailsync.cdc.*]
+    K --> F[Flink 04_replenishment_requests]
+    F -->|upsert by store + product| RQ[replenishment.requests]
+    RQ --> CONS[scripts/replenishment_consumer.py]
+    CONS -->|Idempotency-Key replen:store:product:version| API[POST /api/transfers]
+    API -->|ship / receive change balances| SRC
+```
+
+- The Flink job emits one row per `(store, product)` at or below its low-stock threshold while
+  the DC still holds stock. `suggested_qty` refills the store to twice its threshold, capped
+  by the DC quantity. When the store is replenished the key is retracted with a tombstone.
+- Duplicate prevention is a database rule, not a Flink rule: the partial unique index
+  `uq_open_transfer_per_store_product` allows one `REQUESTED` or `SHIPPED` transfer per
+  destination and product, and a second request returns `TRANSFER_ALREADY_OPEN` (409).
+- The loop is closed by data, not by calls: receiving a transfer changes `inventory_balances`,
+  CDC carries it to Flink, and the request disappears.
+- `scripts/replenishment_consumer.py` is a standalone process, not part of the API, so the API
+  stays independent of Kafka. It reads the topic with the Avro deserializer, skips tombstones,
+  and calls `POST /api/transfers` with the key `replen:{store}:{product}:{source_version}`, so
+  a replay returns the original transfer and a new shortage is a new request. It commits the
+  offset only after the call is handled (at-least-once), retries on 5xx or an unreachable API,
+  and treats `TRANSFER_ALREADY_OPEN` as done. With `--auto-advance` it also ships and
+  receives the transfer, which makes the whole loop visible in a demo. Without it, transfers
+  stay `REQUESTED` for a person to ship.
+- On Confluent Cloud, do not pre-create the topic. The catalog would infer an append table
+  and the upsert `CREATE TABLE IF NOT EXISTS` would then do nothing.
 
 ## Current repository reuse and retirement
 
@@ -83,7 +129,7 @@ sinks. No implementation assumes CDC is append-only or globally ordered across t
 | Local Apache Flink 1.18 services | Reuse after connector JAR verification |
 | Kafka command bus in the HTTP write path | Retire in SPEC-002 |
 | App-published `inventory.events` and opening-balance aggregation | Replace with CDC changelog input |
-| Transfer operation | Retire; out of scope |
+| Transfer operation between stores | Retired. Replaced by DC-to-store `stock_transfers` (see above); there is no store-to-store transfer |
 | ksqlDB movement-based streams and comparison/transform dashboards | Retired |
 | ksqlDB sales analytics (`confluent/ksql/01_retail_streams.sql`) | Optional local profile; reads `retailsync.cdc.*` and writes `ksql.*` topics only |
 | Vanilla static business UI | Replace with React + TypeScript + Tailwind |
