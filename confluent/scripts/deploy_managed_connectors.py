@@ -38,6 +38,9 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from register_schemas import CDC_PREFIX, CDC_TABLES  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 CONNECTORS_DIR = ROOT / "confluent" / "connectors"
 SECRET_KEYS = {"kafka.api.secret", "database.password", "connection.password"}
@@ -84,7 +87,7 @@ def managed_source(local: dict[str, str]) -> dict[str, str]:
         "database.port": need("SOURCE_DB_PUBLIC_PORT"),
         "database.user": local["database.user"],
         "database.password": need("DEBEZIUM_PASS"),
-        "database.dbname": local["database.dbname"],
+        "database.dbname": os.environ.get("SOURCE_DB_NAME", "").strip() or local["database.dbname"],
         "database.sslmode": os.environ.get("DB_SSLMODE", "require"),
         "topic.prefix": local["topic.prefix"],
         "slot.name": local["slot.name"],
@@ -95,6 +98,7 @@ def managed_source(local: dict[str, str]) -> dict[str, str]:
         "heartbeat.interval.ms": local["heartbeat.interval.ms"],
         "tombstones.on.delete": local["tombstones.on.delete"],
         "output.data.format": "AVRO",
+        "output.key.format": "AVRO",
         "after.state.only": "true",
         "transforms": "reroute",
         "transforms.reroute.type": "io.confluent.connect.cloud.transforms.TopicRegexRouter",
@@ -106,7 +110,7 @@ def managed_source(local: dict[str, str]) -> dict[str, str]:
 
 def managed_sink(local: dict[str, str]) -> dict[str, str]:
     """Self-managed JdbcSinkConnector config -> PostgresSink (rows are already flat)."""
-    db_name = urlparse(local["connection.url"].removeprefix("jdbc:")).path.lstrip("/")
+    db_name = os.environ.get("TARGET_DB_NAME", "").strip() or urlparse(local["connection.url"].removeprefix("jdbc:")).path.lstrip("/")
     cfg = {
         "connector.class": "PostgresSink",
         "name": local["name"],
@@ -129,6 +133,31 @@ def managed_sink(local: dict[str, str]) -> dict[str, str]:
         "auto.evolve": local["auto.evolve"],
         "tasks.max": local["tasks.max"],
     }
+    # The managed source adds a "__deleted" field the target tables do not have, and auto.evolve is
+    # off, so only write real columns.
+    table = local["topics"].removeprefix(CDC_PREFIX)
+    if table in CDC_TABLES:
+        # The target keeps the source's foreign keys and triggers, and each table is its own topic, so a
+        # child row can arrive before its parent. Do not divert such a record to the DLQ (it would be
+        # lost for good): stop at it and retry from the same offset until the parent has been written.
+        cfg["errors.tolerance"] = "none"
+        cfg["auto.restart.on.user.error"] = "true"
+        columns = CDC_TABLES[table]["columns"]
+        cfg["fields.whitelist"] = ",".join(c[0] for c in columns)
+        # Debezium sends timestamptz as ISO-8601 strings (e.g. 2026-11-25T03:13:07.008639Z), which the
+        # managed sink would bind as varchar and Postgres rejects (SQLState 42804). Convert them to
+        # Connect Timestamps first. SimpleDateFormat stops at the end of the pattern, so the variable
+        # length fraction and the trailing "Z" (Debezium always emits UTC) are ignored; sub-second
+        # precision is therefore truncated.
+        ts_fields = [c[0] for c in columns if c[1] == "ts"]
+        if ts_fields:
+            aliases = [f"ts{i}" for i in range(len(ts_fields))]
+            cfg["transforms"] = ",".join(aliases)
+            for alias, field in zip(aliases, ts_fields):
+                cfg[f"transforms.{alias}.type"] = "org.apache.kafka.connect.transforms.TimestampConverter$Value"
+                cfg[f"transforms.{alias}.field"] = field
+                cfg[f"transforms.{alias}.target.type"] = "Timestamp"
+                cfg[f"transforms.{alias}.format"] = "yyyy-MM-dd'T'HH:mm:ss"
     return cfg
 
 

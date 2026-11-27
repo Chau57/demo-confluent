@@ -52,6 +52,45 @@ class CustomerResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CustomerWrite(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: str | None = Field(None, max_length=320)
+    phone: str | None = Field(None, max_length=30)
+
+    @model_validator(mode="after")
+    def contact_is_present(self) -> "CustomerWrite":
+        self.name = self.name.strip()
+        self.email = self.email.strip() if self.email else None
+        self.phone = self.phone.strip() if self.phone else None
+        if not self.email and not self.phone:
+            raise ValueError("Email or phone is required")
+        return self
+
+
+class CustomerLoginRequest(BaseModel):
+    contact: str = Field(min_length=1, max_length=320)
+
+    @model_validator(mode="after")
+    def normalize_contact(self) -> "CustomerLoginRequest":
+        self.contact = self.contact.strip()
+        return self
+
+
+class StoreWrite(BaseModel):
+    code: str = Field(min_length=1, max_length=30)
+    name: str = Field(min_length=1, max_length=100)
+    location: str | None = Field(None, max_length=200)
+    node_type: str = Field("STORE", pattern="^(STORE|DC)$")
+
+
+class ProductWrite(BaseModel):
+    sku: str = Field(min_length=1, max_length=50)
+    category_id: uuid.UUID
+    name: str = Field(min_length=1)
+    unit_price_vnd: Decimal = Field(ge=0)
+    low_stock_threshold: int = Field(ge=0)
+
+
 class InventoryBalanceResponse(BaseModel):
     store_id: uuid.UUID
     store_name: str
@@ -102,6 +141,7 @@ class OrderResponse(BaseModel):
     total_vnd: Decimal
     created_at: datetime
     completed_at: datetime | None
+    return_deadline: datetime | None = None
     items: list[OrderItemResponse]
     replayed: bool = False
 
@@ -193,15 +233,6 @@ class AvailabilityResponse(BaseModel):
     quantity: int
     status: str
     source_version: int
-    as_of: datetime
-    consistency: str = "eventual"
-    model_config = {"from_attributes": True}
-
-
-class LoyaltyResponse(BaseModel):
-    customer_id: uuid.UUID
-    total_points: int
-    tier: str
     as_of: datetime
     consistency: str = "eventual"
     model_config = {"from_attributes": True}

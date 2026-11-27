@@ -153,9 +153,9 @@ def test_admin_visualizes_generated_lineage() -> None:
     html = (BACKEND / "static/admin.html").read_text(encoding="utf-8")
     for label in (
         "11 governed source tables", "Reference connector", "Transactions connector",
-        "retailsync.cdc.*", "11 JDBC sinks", "4 Flink Cloud jobs", "3 serving sinks",
+        "retailsync.cdc.*", "11 JDBC sinks", "3 Flink Cloud jobs", "2 serving sinks",
         "inventory.availability", "inventory.low_stock_alerts",
-        "customer.loyalty_scores", "replenishment.requests",
+        "replenishment.requests",
     ):
         assert label in html
     assert "The generated lineage stops at <code>replenishment.requests</code>" in html

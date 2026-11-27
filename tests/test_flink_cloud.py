@@ -50,7 +50,6 @@ def test_cloud_statement_names_are_stable() -> None:
     assert names == [
         "retailsync-inventory-availability",
         "retailsync-low-stock-alerts",
-        "retailsync-customer-loyalty",
         "retailsync-replenishment-requests",
     ]
 

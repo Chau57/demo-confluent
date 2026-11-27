@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from pydantic import BaseModel
@@ -68,6 +68,23 @@ class InvalidTransferStateError(RetailError):
     status_code = 409
 
 
+RETURN_WINDOW_DAYS = 3
+
+
+def _return_deadline(order: SalesOrder) -> datetime | None:
+    if order.status in (OrderStatusEnum.delivered, OrderStatusEnum.received) and order.completed_at:
+        return order.completed_at + timedelta(days=RETURN_WINDOW_DAYS)
+    return None
+
+
+def _finalize_expired_order(order: SalesOrder, now: datetime) -> bool:
+    deadline = _return_deadline(order)
+    if deadline and deadline <= now:
+        order.status = OrderStatusEnum.completed
+        return True
+    return False
+
+
 def _hash(request: BaseModel | dict) -> str:
     payload = request.model_dump(mode="json") if isinstance(request, BaseModel) else request
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -124,7 +141,8 @@ async def _order_response(
     return OrderResponse(
         order_id=order.order_id, customer_id=order.customer_id, store_id=order.store_id,
         status=order.status.value, total_vnd=order.total_vnd, created_at=order.created_at,
-        completed_at=order.completed_at, items=items, replayed=replayed,
+        completed_at=order.completed_at, return_deadline=_return_deadline(order),
+        items=items, replayed=replayed,
     )
 
 
@@ -132,7 +150,56 @@ async def get_order(session: AsyncSession, order_id: uuid.UUID) -> OrderResponse
     order = await session.get(SalesOrder, order_id)
     if not order:
         raise NotFoundError("Order not found", {"order_id": str(order_id)})
+    if _finalize_expired_order(order, datetime.now(timezone.utc)):
+        await session.commit()
     return await _order_response(session, order)
+
+
+async def list_orders(
+    session: AsyncSession, limit: int = 100, status: str | None = None,
+    customer_id: uuid.UUID | None = None,
+) -> list[OrderResponse]:
+    stmt = select(SalesOrder).order_by(SalesOrder.created_at.desc()).limit(limit)
+    if status:
+        stmt = stmt.where(SalesOrder.status == OrderStatusEnum(status))
+    if customer_id:
+        stmt = stmt.where(SalesOrder.customer_id == customer_id)
+    orders = (await session.execute(stmt)).scalars().all()
+    if not orders:
+        return []
+    finalized = [_finalize_expired_order(order, datetime.now(timezone.utc)) for order in orders]
+    if any(finalized):
+        await session.commit()
+
+    order_ids = [order.order_id for order in orders]
+    item_rows = (await session.execute(
+        select(SalesOrderItem, Product)
+        .join(Product, Product.product_id == SalesOrderItem.product_id)
+        .where(SalesOrderItem.order_id.in_(order_ids))
+        .order_by(Product.sku)
+    )).all()
+    returned = dict((await session.execute(
+        select(SalesReturnItem.order_item_id, func.coalesce(func.sum(SalesReturnItem.quantity), 0))
+        .join(SalesReturn, SalesReturn.return_id == SalesReturnItem.return_id)
+        .where(SalesReturn.order_id.in_(order_ids))
+        .group_by(SalesReturnItem.order_item_id)
+    )).all())
+    items_by_order: dict[uuid.UUID, list[OrderItemResponse]] = {order_id: [] for order_id in order_ids}
+    for item, product in item_rows:
+        returned_quantity = int(returned.get(item.order_item_id, 0))
+        items_by_order[item.order_id].append(OrderItemResponse(
+            order_item_id=item.order_item_id, product_id=item.product_id,
+            sku=product.sku, name=product.name, quantity=item.quantity,
+            unit_price_vnd=item.unit_price_vnd, line_total_vnd=item.line_total_vnd,
+            returned_quantity=returned_quantity,
+            eligible_return_quantity=item.quantity - returned_quantity,
+        ))
+    return [OrderResponse(
+        order_id=order.order_id, customer_id=order.customer_id, store_id=order.store_id,
+        status=order.status.value, total_vnd=order.total_vnd, created_at=order.created_at,
+        completed_at=order.completed_at, return_deadline=_return_deadline(order),
+        items=items_by_order[order.order_id],
+    ) for order in orders]
 
 
 async def create_order(
@@ -226,11 +293,35 @@ async def complete_order(
             balance.quantity -= item.quantity
             balance.version += 1
             balance.updated_at = now
-        order.status = OrderStatusEnum.completed
-        order.completed_at = now
+        order.status = OrderStatusEnum.shipping
+        order.completed_at = None
         _record_key(session, "complete-order", key, request_hash, "order", order.order_id)
         await session.flush()
         response = CompleteOrderResponse(**(await _order_response(session, order)).model_dump())
+    return response
+
+
+async def receive_order(
+    session: AsyncSession, order_id: uuid.UUID, key: str
+) -> OrderResponse:
+    request_hash = _hash({"order_id": str(order_id)})
+    async with session.begin():
+        previous = await _idempotency(session, "receive-order", key, request_hash)
+        if previous:
+            order = await session.get(SalesOrder, previous.result_id)
+            return await _order_response(session, order, replayed=True)
+        order = (await session.execute(
+            select(SalesOrder).where(SalesOrder.order_id == order_id).with_for_update()
+        )).scalar_one_or_none()
+        if not order:
+            raise NotFoundError("Order not found", {"order_id": str(order_id)})
+        if order.status != OrderStatusEnum.shipping:
+            raise OrderNotCompletableError("Only shipping orders can be marked as delivered")
+        order.status = OrderStatusEnum.delivered
+        order.completed_at = datetime.now(timezone.utc)
+        _record_key(session, "receive-order", key, request_hash, "order", order.order_id)
+        await session.flush()
+        response = await _order_response(session, order)
     return response
 
 
@@ -293,8 +384,11 @@ async def create_return(
         )).scalar_one_or_none()
         if not order:
             raise NotFoundError("Order not found")
-        if order.status != OrderStatusEnum.completed:
-            raise OrderNotCompletableError("Returns require a completed order")
+        if order.status not in (OrderStatusEnum.delivered, OrderStatusEnum.received):
+            raise OrderNotCompletableError("Returns require a delivered order")
+        deadline = _return_deadline(order)
+        if not deadline or deadline <= datetime.now(timezone.utc):
+            raise OrderNotCompletableError("The 3-day return window has closed")
         requested_ids = sorted((line.order_item_id for line in request.items), key=lambda x: x.bytes)
         order_items = (await session.execute(
             select(SalesOrderItem).where(
@@ -358,6 +452,18 @@ async def create_return(
                 balance.version += 1
                 balance.updated_at = now
         sale_return.refund_total_vnd = total
+        await session.flush()
+        purchased_total = int((await session.execute(
+            select(func.coalesce(func.sum(SalesOrderItem.quantity), 0))
+            .where(SalesOrderItem.order_id == order_id)
+        )).scalar_one())
+        returned_total = int((await session.execute(
+            select(func.coalesce(func.sum(SalesReturnItem.quantity), 0))
+            .join(SalesReturn, SalesReturn.return_id == SalesReturnItem.return_id)
+            .where(SalesReturn.order_id == order_id)
+        )).scalar_one())
+        if returned_total >= purchased_total:
+            order.status = OrderStatusEnum.returned
         _record_key(session, "create-return", key, request_hash, "return", sale_return.return_id)
         response = ReturnResponse(
             return_id=sale_return.return_id, order_id=order_id, refund_total_vnd=total,

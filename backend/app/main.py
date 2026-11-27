@@ -56,8 +56,7 @@ def create_app() -> FastAPI:
     @app.get("/customer", include_in_schema=False)
     @app.get("/customer/", include_in_schema=False)
     async def customer() -> FileResponse:
-        entry = STATIC_DIR / "index.html"
-        return FileResponse(entry if entry.exists() else STATIC_DIR / "customer.html")
+        return FileResponse(STATIC_DIR / "customer.html")
 
     @app.get("/admin", include_in_schema=False)
     @app.get("/admin/", include_in_schema=False)

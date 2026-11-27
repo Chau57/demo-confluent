@@ -114,7 +114,7 @@
     },
     {
       "id": 32, "type": "timeseries", "title": "Records written per output table (per minute)",
-      "description": "Output tables: inventory.availability, inventory.low_stock_alerts, customer.loyalty_scores, replenishment.requests.",
+      "description": "Output tables: inventory.availability, inventory.low_stock_alerts, replenishment.requests.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},

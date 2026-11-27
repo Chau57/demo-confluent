@@ -26,16 +26,6 @@ def source(path: str) -> str:
 
 # ── fast suite: runner helpers ───────────────────────────────────────────────
 
-@pytest.mark.parametrize("vnd,points", [(0, 0), (9999, 0), (10000, 1), (15000, 1), (150000, 15), (-5, 0)])
-def test_points_match_flink_floor_rule(vnd: int, points: int) -> None:
-    assert e2e.points_for(vnd) == points
-
-
-@pytest.mark.parametrize("points,tier", [(0, "BRONZE"), (499, "BRONZE"), (500, "SILVER"), (1499, "SILVER"), (1500, "GOLD")])
-def test_tier_boundaries_match_flink_sql(points: int, tier: str) -> None:
-    assert e2e.tier_for(points) == tier
-
-
 def test_missing_or_negative_intervals_are_not_measured() -> None:
     assert e2e.elapsed_ms(None, 1.0) == e2e.NOT_MEASURED
     assert e2e.elapsed_ms(1.0, None) == e2e.NOT_MEASURED
@@ -100,7 +90,7 @@ def test_report_traces_metrics_to_timestamps_and_counts_correctness() -> None:
 
 
 def test_runner_has_the_four_required_scenarios_and_resilience_cases() -> None:
-    assert e2e.DEFAULT_SCENARIOS == ["completed_sale", "low_stock_transition", "loyalty_award", "partial_return"]
+    assert e2e.DEFAULT_SCENARIOS == ["completed_sale", "low_stock_transition", "partial_return"]
     for name in ("duplicate_events", "concurrent_sale", "connector_restart", "flink_recovery", "throughput_burst"):
         assert name in e2e.SCENARIOS
     assert e2e.DISRUPTIVE == {"connector_restart", "flink_recovery"}
@@ -128,7 +118,7 @@ def test_runner_contains_no_hardcoded_latency_envelopes_or_synthetic_results() -
 
 
 def test_connectors_and_serving_sinks_are_idempotent_for_duplicate_delivery() -> None:
-    for name in ("serving-sink-inventory-availability", "serving-sink-customer-loyalty", "serving-sink-low-stock-alerts"):
+    for name in ("serving-sink-inventory-availability", "serving-sink-low-stock-alerts"):
         cfg = json.loads(source(f"confluent/connectors/{name}.json"))["config"]
         assert cfg["insert.mode"] == "upsert", name
         assert cfg["auto.create"] == "false"
@@ -153,7 +143,7 @@ def test_provision_and_deploy_are_idempotent_by_construction() -> None:
     assert "-X PUT" in connectors and "/config" in connectors  # PUT /config creates or updates
     flink = source("confluent/scripts/deploy_flink_jobs.sh")
     assert "--if-not-exists" in flink
-    for ddl in ("01_inventory_availability", "02_low_stock_alerts", "03_customer_loyalty"):
+    for ddl in ("01_inventory_availability", "02_low_stock_alerts"):
         assert "CREATE TABLE IF NOT EXISTS" in source(f"confluent/flink/{ddl}.sql")
 
 
@@ -182,11 +172,16 @@ def test_cleanup_dry_run_changes_nothing_when_docker_is_available() -> None:
 # ── fast suite: UI/API uses real backend data ────────────────────────────────
 
 def test_ui_reads_real_backend_endpoints_and_has_no_mock_data() -> None:
-    ui = source("frontend/src/main.tsx")
-    assert "fetch(`/api${path}`" in ui
-    for endpoint in ('"/products"', '"/stores"', '"/customers"', "/inventory?store_id", '"/orders"', "/loyalty"):
-        assert endpoint in ui
-    assert not re.search(r"Math\.random|faker|mockData|MOCK_|setTimeout\(", ui)
+    admin = source("backend/static/admin.js")
+    customer = source("backend/static/customer.js")
+    assert 'const API = "/api"' in admin and "fetch(`${API}${path}`" in admin
+    assert 'const API = "/api"' in customer and "fetch(`${API}${path}`" in customer
+    for endpoint in ('"/stores?', '"/products?', '"/orders"', '"/inventory/restocks"', "/demo/comparison", '"/transfers'):
+        assert endpoint in admin or f"`{endpoint}" in admin, endpoint
+    for endpoint in ('"/stores"', '"/products?', "/inventory?store_id", '"/orders"', "/receive", "/returns"):
+        assert endpoint in customer, endpoint
+    # uuid() uses Math.random only to build Idempotency-Key values; no fake data.
+    assert not re.search(r"faker|mockData|MOCK_", admin + customer)
 
 
 def test_backend_serving_reads_come_from_serving_db_not_streaming_clients() -> None:
@@ -216,9 +211,9 @@ def run_live(names: list[str], tmp_path: Path, *extra: str) -> dict:
 
 
 @pytest.mark.skipif(not LIVE, reason="set RETAILSYNC_E2E_LIVE=1 with the full stack running")
-def test_live_four_demo_scenarios_pass_with_traceable_metrics(tmp_path: Path) -> None:
+def test_live_demo_scenarios_pass_with_traceable_metrics(tmp_path: Path) -> None:
     report = run_live(e2e.DEFAULT_SCENARIOS, tmp_path)
-    assert report["correctness"]["scenarios_passed"] == 4
+    assert report["correctness"]["scenarios_passed"] == len(e2e.DEFAULT_SCENARIOS)
     for scenario in report["scenarios"]:
         for label, group in scenario["metrics"].items():
             for metric, value in group.items():

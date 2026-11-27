@@ -18,7 +18,7 @@ SELECT format('CREATE ROLE cdc_confluent_writer LOGIN PASSWORD %L', :'cdc_pass')
  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cdc_confluent_writer') \gexec
 SELECT format('ALTER ROLE cdc_confluent_writer LOGIN PASSWORD %L', :'cdc_pass') \gexec
 
-GRANT CONNECT ON DATABASE retail_confluent_target TO cdc_confluent_writer;
+DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO cdc_confluent_writer', current_database()); END $$;
 GRANT USAGE   ON SCHEMA public                    TO cdc_confluent_writer;
 
 -- DML is limited to replica and serving tables. No TRUNCATE, DDL, or
@@ -36,7 +36,5 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public.sales_returns,
   public.sales_return_items,
   public.inventory_availability,
-  public.customer_loyalty_accounts,
-  public.low_stock_alerts,
-  public.loyalty_order_points
+  public.low_stock_alerts
 TO cdc_confluent_writer;

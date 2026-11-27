@@ -19,8 +19,9 @@ services:
     volumes:
       - pg_source_data:/var/lib/postgresql/data
       - ./db/migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql
-      - ./db/migrations/003_transform_source.sql:/docker-entrypoint-initdb.d/003_transform_source.sql
       - ./db/migrations/005_stock_transfers.sql:/docker-entrypoint-initdb.d/005_stock_transfers.sql
+      - ./db/migrations/007_customer_order_statuses.sql:/docker-entrypoint-initdb.d/007_customer_order_statuses.sql
+      - ./db/migrations/008_order_status_constraint.sql:/docker-entrypoint-initdb.d/008_order_status_constraint.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_source"]
       interval: 10s
@@ -46,16 +47,12 @@ services:
         condition: service_started
       connect:
         condition: service_started
-      ksqldb-server:
-        condition: service_started
     ports:
       - "9021:9021"
     environment:
       CONTROL_CENTER_BOOTSTRAP_SERVERS: kafka:29092
       CONTROL_CENTER_CONNECT_CONNECT-DEFAULT_CLUSTER: http://connect:8083
       CONTROL_CENTER_CONNECT_HEALTHCHECK_ENDPOINT: /connectors
-      CONTROL_CENTER_KSQL_KSQLDB_URL: http://ksqldb-server:8088
-      CONTROL_CENTER_KSQL_KSQLDB_ADVERTISED_URL: http://localhost:8088
       CONTROL_CENTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
       CONTROL_CENTER_REPLICATION_FACTOR: 1
       CONTROL_CENTER_INTERNAL_TOPICS_PARTITIONS: 1
@@ -90,9 +87,10 @@ services:
       - pg_confluent_target_data:/var/lib/postgresql/data
       - ./db/migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql
       - ./db/migrations/002_target_replicated_at.sql:/docker-entrypoint-initdb.d/002_target_replicated_at.sql
-      - ./db/migrations/003_transform_target.sql:/docker-entrypoint-initdb.d/003_transform_target.sql
       - ./db/migrations/004_serving_schema.sql:/docker-entrypoint-initdb.d/004_serving_schema.sql
       - ./db/migrations/005_stock_transfers.sql:/docker-entrypoint-initdb.d/005_stock_transfers.sql
+      - ./db/migrations/007_customer_order_statuses.sql:/docker-entrypoint-initdb.d/007_customer_order_statuses.sql
+      - ./db/migrations/008_order_status_constraint.sql:/docker-entrypoint-initdb.d/008_order_status_constraint.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retail_user -d retail_confluent_target"]
       interval: 10s

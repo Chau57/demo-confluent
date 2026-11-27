@@ -2,51 +2,98 @@
 
 ## 1. Objective & Scope
 
-Prove the complete RetailSync flow with automated scenarios, measurable latency, and a safe,
-repeatable demo lifecycle. No synthetic result may be reported as an observed streaming result.
+Prove the complete RetailSync flow with automated checks and a safe, repeatable demo lifecycle.
+No synthetic result may be reported as an observed streaming result; anything not captured is
+reported as `not measured`. Reference profile: Neon + Confluent Cloud (SPEC-006).
 
 ## 2. Functional Requirements
 
-Validate completed sale, low-stock transition, loyalty award, and partial return from UI/API
-through source commit, CDC, replica, Flink, serving storage, and UI visibility. Provide commands
-to provision, deploy, seed, run scenarios, inspect state, and safely clean up.
+Validate completed sale, low-stock transition, partial return, restock and stock transfer from
+the API through source commit, CDC, target replication, Flink, serving storage and API visibility.
+Provide commands to deploy, seed, run scenarios, inspect state and safely clean up.
 
 ## 3. Technical Design
 
-Use deterministic test fixtures and correlation IDs. Poll eventual outputs with bounded timeouts
-while validating source commits synchronously. Capture timestamps at source commit, Kafka record,
-Flink output, and serving visibility; report missing measurements as `not measured`.
+Validation tools, from fastest to most complete:
+
+| Tool | Scope | Needs |
+|---|---|---|
+| `python -m pytest tests -q` | Offline unit, contract and script tests | nothing external |
+| `scripts/neon_e2e_check.py` | Writes through the API, then verifies rows in the Neon **source** | backend on `127.0.0.1:8000`, `SOURCE_DB_URL` in `.env` |
+| `scripts/pipeline_demo_run.py` | Full pipeline proof (below) | backend on `127.0.0.1:8000`, both Neon URLs in `.env`, connectors + Flink running |
+| `scripts/e2e_validation.py` | Timestamped scenarios and evidence file | full stack; see below |
+| `deploy_managed_connectors.py status`, `deploy_flink_cloud.py status` | Control-plane health | Confluent CLI logged in / Flink key |
+
+### 3.1 `pipeline_demo_run.py` (primary live proof)
+
+Run from the repo root: `python scripts/pipeline_demo_run.py`. It:
+
+1. Counts rows per table in source and target (`sales_orders`, `sales_order_items`, `sales_returns`,
+   `sales_return_items`, `restocks`, `stock_transfers`, `inventory_balances`).
+2. Through the API: creates and completes an order that crosses a product's low-stock threshold,
+   creates/completes a second order, returns one item, restocks, and (if a DC exists) creates,
+   ships and receives a transfer.
+3. Polls up to 150 s until source and target counts match for all 7 tables and a
+   `low_stock_alerts` row exists for the product that crossed its threshold.
+4. Prints per-table `OK/ERR`, serving table counts, `GET /api/inventory/alerts`, and
+   `RESULT: PASS|FAIL`. Exit code 0 only on PASS.
+
+### 3.2 `e2e_validation.py`
+
+Scenarios: `completed_sale`, `low_stock_transition`, `partial_return` (default set), plus
+`concurrent_sale`, `duplicate_events`, `throughput_burst` (`--burst N`, max 100) and the disruptive
+`connector_restart` and `flink_recovery` (need `--allow-disruptive`). Options: `--scenarios`,
+`--timeout`, `--poll`, `--evidence-dir` (default `evidence/`, git-ignored), `--preflight-only`.
+It reads `RETAILSYNC_API_URL`, `RETAILSYNC_E2E_SOURCE_DB_URL`, `RETAILSYNC_E2E_TARGET_DB_URL`,
+`CONNECT_URL` and `KAFKA_BOOTSTRAP`; its defaults target the local profile (`localhost`), so for
+Neon + Cloud set the two DB URLs explicitly and expect Kafka/Connect timing probes to be
+`not measured` unless reachable. `connector_restart` uses the local Connect REST API and is only
+meaningful for the local profile.
+
+### 3.3 Opt-in live pytest flags
+
+| Variable | Enables |
+|---|---|
+| `RETAILSYNC_TEST_DB_URL` | DB integration tests (`test_retail_integration.py`, `test_stock_transfers.py`); needs a migrated, seeded, disposable DB |
+| `RETAILSYNC_CDC_LIVE=1` | Docker CDC acceptance test (local profile) |
+| `RETAILSYNC_E2E_LIVE=1` | Live scenario tests in `test_integration_validation.py` |
+| `RETAILSYNC_E2E_DISRUPTIVE=1` | Restart/recovery scenarios (also needs `RETAILSYNC_E2E_LIVE=1`) |
 
 ## 4. Data Contracts
 
-Each scenario records input IDs, expected source state, expected replica/derived state, timeout,
-and observed timestamps. Metrics are CDC latency, replica convergence, Flink latency, end-to-end
-visibility, throughput, and correctness counts.
+Each `e2e_validation.py` scenario records input IDs, expected source/target/derived state,
+timeout and observed timestamps (`source_commit`, `cdc_record`, `flink_output`, `replica_visible`,
+`serving_visible`). Latencies come only from captured timestamps. No latency envelope is asserted;
+envelopes may be defined only after baseline runs.
 
 ## 5. Implementation Tasks
 
-- [x] Add unit, database integration, connector, Flink, and UI/API suites.
-- [x] Add duplicate-event, concurrent-sale, connector-restart, and Flink-recovery cases.
-- [x] Script the four end-to-end demo scenarios and evidence collection.
-- [x] Test idempotent provision/deploy and safe cleanup/dry-run behavior.
-- [x] Document actual commands and measured results in the main README.
+- [x] Unit, DB integration, connector, Flink, and API suites.
+- [x] Duplicate-event, concurrent-sale, connector-restart and Flink-recovery scenarios.
+- [x] Neon + Cloud proof scripts (`neon_e2e_check.py`, `pipeline_demo_run.py`).
+- [x] Idempotent deploy scripts and safe teardown with dry-run (`scripts/teardown_cloud.ps1`).
+- [x] Live acceptance on the reference profile (section 8).
 
 ## 6. Acceptance Criteria & Tests
 
-All four scenarios pass against real services; source/replica correctness is verified; restart and
-duplicate tests preserve results; UI uses real backend data; cleanup reports remaining resources;
-and every performance number is traceable to captured timestamps.
+- `python -m pytest tests -q` passes (about 88 passed, 14 skipped without live flags).
+- `python scripts/generate_lineage.py --check` exits 0.
+- `deploy_managed_connectors.py status` shows 15 RUNNING; `deploy_flink_cloud.py status` shows 3
+  RUNNING statements.
+- `python scripts/pipeline_demo_run.py` prints `RESULT: PASS`.
+- Interpret failures by row counts, not by DLQ contents (SPEC-003 section 7).
+- Tests must not delete unrelated containers, volumes, topics or cloud resources.
 
 ## 7. Dependencies & Constraints
 
-Depends on SPEC-001 through SPEC-004. CI may split fast and infrastructure suites, but the release
-demo requires the full stack. Tests must not delete unrelated containers, volumes, topics, or cloud
-resources.
+Depends on SPEC-001 through SPEC-004 and SPEC-006. CI may run only the offline suite; the release
+demo needs the live stack. Live scripts write real orders into the Neon source; use the seeded
+demo data only.
 
 ## 8. Status & Open Decisions
 
-**Status:** Implemented; live acceptance pending. The offline suites pass. Acceptance criteria
-requiring real services (four scenarios, restart/duplicate cases, measured numbers) are met only
-once `scripts/demo.sh run` and the live pytest suites have passed against the full stack; the
-README's measured-results section stays `not measured` until then. Define acceptable local
-timeout/latency envelopes only after baseline runs; they must not be invented in advance.
+**Status:** Implemented. Live acceptance on Neon + Confluent Cloud passed on 2026-11-25: four
+consecutive `pipeline_demo_run.py` runs reported PASS, with source and target counts equal for all
+7 compared tables (for example `sales_orders` 23/23) and low-stock alert rows present. These
+numbers were observed at demo volume only. Latency envelopes remain undefined by design. The local
+Docker profile has not been re-validated live.

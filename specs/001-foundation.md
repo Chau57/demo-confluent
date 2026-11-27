@@ -1,114 +1,134 @@
-# SPEC-001 - Foundation & Infrastructure
+# SPEC-001 - Foundation, Profiles & Repository
 
 ## 1. Objective & Scope
 
-Establish the architecture, runtime choice, repository boundaries, configuration model,
-and safe lifecycle for RetailSync. This phase does not provision paid cloud resources and
-does not replace the existing business implementation.
+Define what RetailSync is, which runtime profile is the reference, how configuration is supplied,
+and how the repository is organised. A coding agent that follows SPEC-001 to SPEC-006 in order must
+end with the same working system as the reference build.
 
-The current repository is an inventory CDC demonstration. Reusable assets are PostgreSQL
-logical replication, Debezium/JDBC connector configurations, async FastAPI/SQLAlchemy,
-row-locking inventory mutations, Docker Compose, and Apache Flink SQL. The custom Kafka
-command bus, app-published inventory facts, transfer flow, ksqlDB, and technical comparison
-dashboards do not belong in the target MVP.
+RetailSync is an inventory CDC demo: a FastAPI app writes retail transactions to PostgreSQL,
+Debezium captures them into Kafka, Flink derives stock state, and sinks materialise everything
+into a second PostgreSQL that the API reads back.
 
-## 2. Functional Requirements
+## 2. Profiles
 
-- FR-001: A clean checkout has one documented command to start local infrastructure.
-- FR-002: Provisioning is idempotent and creates only project-owned local resources.
-- FR-003: Deployment supports `connectors`, `flink`, and `all` components.
-- FR-004: Status distinguishes `RUNNING`, `STOPPED`, `FAILED`, and `UNKNOWN` where supported.
-- FR-005: Destruction defaults to a dry run, requires confirmation, and preserves volumes
-  unless the operator explicitly requests their removal.
-- FR-006: Source transactions remain available when Kafka or Flink is unavailable.
-- FR-007: No script provisions Confluent Cloud or any paid resource without explicit approval.
+| Profile | Status | Postgres | Kafka / Schema Registry | Connectors | Flink |
+|---|---|---|---|---|---|
+| **Neon + Confluent Cloud** | **Reference. Specs describe this by default.** | Two Neon projects (source, target) | Confluent Cloud | Fully managed (`PostgresCdcSourceV2`, `PostgresSink`) | Confluent Cloud for Apache Flink (`confluent/flink-cloud/`) |
+| Local self-managed | Optional, secondary | Two Postgres 16 containers | Confluent Platform 7.6.1 in Docker | Self-managed Connect (Debezium 2.5.4, JDBC 10.7.6) | Apache Flink 1.18 in Docker (`confluent/flink/`) |
 
-## 3. Technical Design
+Rules:
 
-### Runtime decision
+- Anything not marked "local" in a spec applies to the reference profile.
+- The two Flink SQL sets are different dialects of the same three jobs and are kept topic for topic
+  (`tests/test_flink_cloud.py` enforces matching file names and topics).
+- The local profile is not validated against live services in this repository state. Treat it as a
+  best-effort alternative; SPEC-006 is the only runbook verified end to end.
+- ksqlDB, the Kafka command bus, customer loyalty processing and the UCI dataset ingestion from the
+  original lab are removed and must not be reintroduced.
 
-Use the existing self-managed local stack for the MVP baseline:
+## 3. Architecture
 
-- Confluent Platform 7.6.1 broker, Schema Registry, and Kafka Connect.
-- Debezium PostgreSQL connector 2.5.4 and JDBC connector 10.7.6, installed into Connect.
-- Apache Flink 1.18 with Kafka and Confluent Avro connector JARs.
-- PostgreSQL 16 source and target databases.
-- `confluent-kafka` is the standard client for Python Kafka utilities and any future
-  idempotent serving writer; application transactions still reach Kafka through CDC.
+```mermaid
+flowchart LR
+    UI[Static UI] --> API[FastAPI]
+    API -->|atomic tx| SRC[(Neon source)]
+    SRC -->|WAL, pgoutput| DBZ[Managed Debezium x2]
+    DBZ --> CDC[retailsync.cdc.* topics]
+    CDC --> SINK[11 managed replication sinks]
+    SINK --> TGT[(Neon target)]
+    CDC --> FLINK[3 Flink statements]
+    FLINK --> DER[inventory.availability / inventory.low_stock_alerts / replenishment.requests]
+    DER --> SERV[2 managed serving sinks]
+    SERV --> TGT
+    TGT -->|serving reads| API
+```
 
-This avoids paid cloud provisioning and keeps source PostgreSQL reachable. Confluent Cloud
-Flink remains an optional future profile, not a mixed default. Its SQL dialect, managed
-catalog, authentication, networking, and statement lifecycle differ from local Apache Flink.
-`run_flink_sql.py` is therefore legacy/experimental until SPEC-004 chooses a cloud profile.
+Ownership boundaries (full detail in `docs/architecture.md`):
 
-Compatibility constraints:
+- FastAPI and the source database own all business writes. Checkout never waits on Kafka or Flink.
+- Debezium and the sinks move data; they never compute business rules.
+- Flink derives stock state only. Its output never feeds back into source CDC.
+- The API reads derived data from the target database and may report it as unavailable.
 
-- Connector images/plugins and Flink connector JARs must remain version-pinned and tested
-  together before upgrades.
-- Debezium Avro records use primary-key record keys; composite inventory keys must survive
-  unwrapping and JDBC upsert.
-- JDBC Sink cannot consume an arbitrary Debezium envelope without compatible converters and
-  transforms. The current unwrap pattern is a starting point, not proof of delete support.
-- Flink must read CDC/upsert state, not sum repeated inventory snapshots or app-side deltas.
-- Control Center and `cp-server` carry Confluent licensing implications. They are local demo
-  conveniences; lifecycle output must not imply that stopping containers ends cloud billing.
-- ksqlDB is not part of the default architecture. An optional local profile runs sales
-  analytics over `retailsync.cdc.*` (completed orders per category and store). It only reads CDC
-  topics and writes `ksql.*` topics. Low-stock alerts stay in Flink.
+## 4. Configuration contract
 
-The canonical architecture and ownership boundaries are in `docs/architecture.md`.
+Two git-ignored files hold all configuration. Templates with placeholders are tracked:
 
-## 4. Data Contracts
+| File | Template | Holds |
+|---|---|---|
+| `.env` | `.env.example` | Neon URLs and public hosts, DB role passwords, Confluent identifiers, Flink API key |
+| `infrastructure/.env` | `infrastructure/.env.example` | Kafka bootstrap and API key, Schema Registry URL and key, metrics key, Grafana password |
 
-- Environment configuration is loaded from `.env`; committed templates contain placeholders
-  only. Connector passwords are passed through environment/config providers, never committed.
-- Project-owned resources use the `retailsync` prefix in new work. Existing `retail-*` and
-  `inventory.*` names remain during migration and must be explicitly mapped before deletion.
-- Health contracts: Compose health for containers, Kafka Connect `/connectors/*/status`,
-  Flink `/jobs/overview`, and PostgreSQL `pg_isready`.
-- Lifecycle commands and exit codes are operator-facing contracts: non-zero means a requested
-  component failed validation or could not be inspected.
+Rules:
 
-## 5. Implementation Tasks
+- Real values are never committed, printed, or written into docs. `.gitignore` ignores `.env` and
+  `.env.*` but keeps `.env.example` and `**/.env.example` tracked.
+- The backend reads `SOURCE_DB_URL` (source, `postgresql+asyncpg://`) and `DATABASE_URL_UNPOOLED`
+  (target; `backend/config.py` rewrites it to asyncpg and uses it as the serving database).
+  `sslmode` and `channel_binding` query parameters are mapped for asyncpg in `backend/database.py`.
+- Scripts read both files: `deploy_managed_connectors.py`, `register_schemas.py` and
+  `replenishment_consumer.py` load `infrastructure/.env` and `.env`; `deploy_flink_cloud.py` and
+  `setup_neon_db.py` use the root `.env`.
+- Neon target connections for the app use the **unpooled** endpoint. Debezium and the sinks need
+  direct (non-PgBouncer) endpoints too.
+- No service binds `0.0.0.0` on the host. The backend is started with `--host 127.0.0.1`
+  (the container image binds inside the container only, as required for port forwarding).
 
-- [x] Inventory the current repository and classify reusable/retired components.
-- [x] Select local self-managed Confluent Platform + Apache Flink as the baseline.
-- [x] Establish the five primary specifications and shared references.
-- [x] Add `provision.sh`, `deploy.sh`, `status.sh`, and `destroy.sh` lifecycle entry points.
-- [x] Guard legacy connector/Flink deployment so it cannot be mistaken for the target pipeline.
-- [x] Add an official-client Python smoke test using AdminClient, Producer, and Consumer.
-- [x] Pin downloaded Flink JAR checksums and automate their acquisition.
-- [ ] Remove ksqlDB and the Kafka command bus only with SPEC-002/004 replacement tests.
-- [ ] Consolidate root Compose files after validating the compatibility wrapper on Linux/WSL.
-- [ ] Decide whether the final local broker uses Confluent Server or a community Kafka image.
+## 5. Repository layout (reference)
 
-## 6. Acceptance Criteria & Tests
+```text
+backend/                 FastAPI app (app/main.py, routers/, config.py, database.py, models.py)
+backend/static/          static pages served by FastAPI: /admin (pipeline demo), /customer (storefront)
+db/alembic/              source schema migrations (head: 20261105_04)
+db/migrations/           raw SQL: 001 schema, 002 replicated_at, 004 serving, 005 transfers, 006 enum cast
+db/seeds/seed.py         deterministic seed
+confluent/connectors/    15 connector definitions (source of truth for managed configs)
+confluent/flink-cloud/   Flink SQL for Confluent Cloud (reference)
+confluent/flink/         Flink SQL for local Apache Flink (optional profile)
+confluent/schemas/       generated Schema Registry contracts
+confluent/scripts/       deploy_managed_connectors.py, deploy_flink_cloud.py, flink_client.py,
+                         register_schemas.py, plus local-profile scripts
+confluent/*.sql          01_source_replication_user.sql, 02_target_write_user.sql, verify_*.sql
+scripts/                 setup_neon_db.py, neon_e2e_check.py, pipeline_demo_run.py, teardown_cloud.ps1,
+                         replenishment_consumer.py, generate_lineage.py, kafka_smoke.py, e2e_validation.py
+infrastructure/          local-profile lifecycle scripts and compose
+observability/           Prometheus/Grafana overlay (docs/observability.md)
+docs/                    architecture, data model, API and CDC contracts, runbooks, generated lineage
+specs/                   these specifications
+tests/                   pytest suites (live suites are opt-in)
+```
 
-- `docker compose -f infrastructure/docker-compose.yml config` resolves successfully.
-- `bash -n infrastructure/scripts/*.sh` passes.
-- Re-running provision/deploy does not duplicate topics or connectors.
-- Status reports unavailable services without destructive side effects.
-- Destroy dry-run lists exact project resources and performs no deletion.
-- Default destroy preserves named volumes; volume deletion requires an explicit flag and phrase.
-- Existing unit tests remain green.
+## 6. Functional requirements
 
-## 7. Dependencies & Constraints
+- FR-001: A fresh clone plus the templates and SPEC-006 reproduces the reference system.
+- FR-002: Scripts are idempotent: re-running provisioning or deployment creates no duplicates.
+- FR-003: No script provisions paid Confluent Cloud resources implicitly. Cluster, Flink pool and
+  API keys are created manually with the Confluent CLI (SPEC-006), and teardown is explicit.
+- FR-004: Source transactions keep working when Kafka, Flink, connectors or the target are down.
+- FR-005: Secrets never appear in logs, docs, tests or evidence files.
 
-Docker Compose 2+, Bash, curl, and Docker are required. `jq` is required by the legacy
-connector/Flink deployment scripts and must be checked before those paths run. Terraform is
-not required for the local baseline. No cloud login or cloud resource is required.
+## 7. Implementation tasks
 
-Repository changes must preserve existing uncommitted work. Persistent data and non-project
-containers are outside the lifecycle scripts' deletion scope.
+- [x] Select Neon + Confluent Cloud as the reference profile; keep local Docker as optional.
+- [x] Remove ksqlDB, the transform/route lab, the UCI ingestion, and the legacy Flink pipeline.
+- [x] Move the reusable Flink REST client to `confluent/scripts/flink_client.py`.
+- [x] Track `.env.example` templates and document every variable the code reads.
+- [x] Keep the local lifecycle scripts (`infrastructure/scripts/*.sh`) working without Cloud calls.
 
-## 8. Status & Open Decisions
+## 8. Acceptance criteria
 
-**Status:** Foundation drafted; lifecycle wrappers implemented but full live-stack validation
-depends on Docker services and downloaded Flink connector JARs.
+- `python -m pytest tests` passes (live suites skipped unless their env flag is set).
+- `python scripts/generate_lineage.py --check` exits 0.
+- `git status` shows no `.env` file as trackable; both `.env.example` files are tracked.
+- No file references a deleted component (`ksql`, `run_flink_sql`, `cloud-snapshot`, `003_transform_*`).
 
-- D-001: Keep licensed `cp-server`/Control Center for the demo, or switch to a community local
-  broker and make Control Center optional?
-- D-002: Use Avro for every CDC topic (preferred) or JSON for easier local inspection?
-- D-003: Materialize derived topics with JDBC Sink (preferred if changelog compatibility is
-  verified) or a minimal idempotent writer?
-- D-004: Final deletion semantics: hard delete with tombstones (preferred) or soft delete?
+## 9. Dependencies & constraints
+
+Python 3.13 with the repo `.venv`, Node 20+ for the UI build, the Confluent CLI logged in
+(`confluent login`) and a Neon account. Docker is needed only for the local profile and the
+optional observability overlay. Use `PYTHONIOENCODING=utf-8` on Windows.
+
+## 10. Status
+
+Implemented and verified for the reference profile on 2026-11-25. See SPEC-006 for the result.

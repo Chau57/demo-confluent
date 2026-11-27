@@ -21,7 +21,11 @@ class Base(DeclarativeBase):
 
 class OrderStatusEnum(str, enum.Enum):
     pending = "PENDING"
+    shipping = "SHIPPING"
+    delivered = "DELIVERED"
     completed = "COMPLETED"
+    received = "RECEIVED"
+    returned = "RETURNED"
     cancelled = "CANCELLED"
 
 
@@ -210,14 +214,6 @@ class InventoryAvailability(Base):
     as_of: Mapped[datetime] = mapped_column(TIMESTAMPTZ, nullable=False)
 
 
-class CustomerLoyaltyAccount(Base):
-    __tablename__ = "customer_loyalty_accounts"
-    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    total_points: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    tier: Mapped[str] = mapped_column(String(50), nullable=False)
-    as_of: Mapped[datetime] = mapped_column(TIMESTAMPTZ, nullable=False)
-
-
 class LowStockAlert(Base):
     __tablename__ = "low_stock_alerts"
     alert_id: Mapped[str] = mapped_column(String(100), primary_key=True)
@@ -228,12 +224,3 @@ class LowStockAlert(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     low_stock_threshold: Mapped[int] = mapped_column(Integer, nullable=False)
     alert_time: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)
-
-
-class LoyaltyOrderPoints(Base):
-    __tablename__ = "loyalty_order_points"
-    order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    net_eligible_vnd: Mapped[Decimal] = mapped_column(Numeric(14, 0), nullable=False)
-    points: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=func.now(), nullable=False)

@@ -1,12 +1,25 @@
 # RetailSync CDC contracts
 
 SPEC-003 replicates source state directly from PostgreSQL to the replica database. Flink,
-ksqlDB, raw ingestion tables, idempotency bookkeeping, and serving tables are outside this
+raw ingestion tables, idempotency bookkeeping, and serving tables are outside this
 publication.
 
-## Shared wire contract
+## Two wire shapes
 
-All topics use one partition in the local profile, `cleanup.policy=compact`, Avro keys and
+| | Reference profile (Neon + Confluent Cloud, managed connectors) | Optional local profile (self-managed Connect) |
+|---|---|---|
+| Value | Flat row (`after.state.only=true`), no envelope | Full Debezium envelope |
+| Delete | Row dropped by the source; replicas do not hard-delete | `op=d` plus tombstone, sink hard-deletes |
+| Topic config | `cleanup.policy=delete`, 7-day retention, Avro, `BACKWARD` | One partition, `cleanup.policy=compact`, Avro, `BACKWARD` |
+| Slots | `retailsync_ref_slot`, `retailsync_txn_slot` | Same names |
+
+The rest of this file describes the local-profile envelope. For the reference profile see
+[`specs/003-cdc-replication.md`](../specs/003-cdc-replication.md). Key fields and table-to-topic
+mapping below hold for both profiles.
+
+## Shared wire contract (local profile)
+
+All topics use one partition, `cleanup.policy=compact`, Avro keys and
 values, and Schema Registry `BACKWARD` compatibility. Production partition counts may be
 raised before first deployment, but a key always hashes to one partition.
 

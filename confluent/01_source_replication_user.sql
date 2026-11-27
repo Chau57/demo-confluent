@@ -25,7 +25,7 @@ SELECT format('ALTER ROLE debezium_user LOGIN REPLICATION PASSWORD %L', :'debezi
 
 -- Read access is limited to the CDC allowlist. Derived/serving and operational
 -- tables are deliberately excluded.
-GRANT CONNECT ON DATABASE retail_source TO debezium_user;
+DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO debezium_user', current_database()); END $$;
 GRANT USAGE   ON SCHEMA public          TO debezium_user;
 GRANT SELECT ON TABLE
   public.categories,

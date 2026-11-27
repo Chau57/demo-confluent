@@ -30,6 +30,9 @@ def load_module():
 
 @pytest.fixture()
 def configs(monkeypatch):
+    # .env may be loaded into the process by other tests; these overrides would change db.name.
+    for key in ("SOURCE_DB_NAME", "TARGET_DB_NAME"):
+        monkeypatch.delenv(key, raising=False)
     for key, value in ENV.items():
         monkeypatch.setenv(key, value)
     module = load_module()
@@ -38,9 +41,9 @@ def configs(monkeypatch):
 
 def test_every_local_connector_has_a_managed_counterpart(configs) -> None:
     _, built = configs
-    assert len(built) == 16
+    assert len(built) == 15
     classes = [c["connector.class"] for c in built.values()]
-    assert classes.count("PostgresCdcSourceV2") == 2 and classes.count("PostgresSink") == 14
+    assert classes.count("PostgresCdcSourceV2") == 2 and classes.count("PostgresSink") == 13
 
 
 def test_sources_keep_the_cdc_topic_contract(configs) -> None:
@@ -56,14 +59,17 @@ def test_sources_keep_the_cdc_topic_contract(configs) -> None:
 def test_sinks_read_the_same_topics_and_keys_as_the_local_sinks(configs) -> None:
     import json
 
-    _, built = configs
+    module, built = configs
     for path in (ROOT / "confluent" / "connectors").glob("*sink*.json"):
         local = json.loads(path.read_text(encoding="utf-8"))["config"]
         managed = built[json.loads(path.read_text(encoding="utf-8"))["name"]]
         assert managed["topics"] == local["topics"], path.name
         assert managed["pk.fields"] == local["pk.fields"], path.name
         assert managed["db.name"] == "retail_confluent_target", path.name
-        assert "transforms" not in managed, path.name
+        # Replication sinks convert Debezium's ISO-8601 timestamp strings; serving sinks need no SMT.
+        table = local["topics"].removeprefix(module.CDC_PREFIX)
+        has_ts = table in module.CDC_TABLES and any(c[1] == "ts" for c in module.CDC_TABLES[table]["columns"])
+        assert ("transforms" in managed) == has_ts, path.name
 
 
 def test_redact_hides_every_secret(configs) -> None:

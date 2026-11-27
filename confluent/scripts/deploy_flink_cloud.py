@@ -3,7 +3,7 @@
 
 This is the explicit Cloud profile described in docs/confluent-cloud-setup.md. It is not part of
 the local lifecycle scripts (infrastructure/scripts/*.sh), which never call Confluent Cloud APIs.
-It reuses FlinkStatementsClient from run_flink_sql.py and the Flink credentials in the root .env
+It reuses FlinkStatementsClient from flink_client.py and the Flink credentials in the root .env
 (FLINK_API_KEY, FLINK_API_SECRET, CONFLUENT_ORG_ID, CONFLUENT_ENVIRONMENT_ID,
 CONFLUENT_CLUSTER_NAME, CONFLUENT_FLINK_COMPUTE_POOL_ID). Secrets are never printed.
 
@@ -27,9 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FLINK_DIR = ROOT / "confluent" / "flink-cloud"
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import run_flink_sql as cloud  # noqa: E402  (loads the root .env)
+import flink_client as cloud  # noqa: E402  (loads the root .env)
 
 STATEMENT_PREFIX = "retailsync-"
 DDL_TIMEOUT_SECONDS = 180

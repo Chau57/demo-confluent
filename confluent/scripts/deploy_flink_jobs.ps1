@@ -4,7 +4,7 @@ $FlinkDir = Join-Path (Split-Path -Parent $ScriptDir) "flink"
 
 Write-Host "=== Deploying RetailSync Flink SQL Jobs (SPEC-004) ==="
 
-$topics = @("inventory.availability", "inventory.low_stock_alerts", "customer.loyalty_scores", "replenishment.requests")
+$topics = @("inventory.availability", "inventory.low_stock_alerts", "replenishment.requests")
 foreach ($topic in $topics) {
     if ($topic -eq "inventory.low_stock_alerts") {
         docker exec retail-kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic $topic --partitions 1 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=604800000 | Out-Null
@@ -13,7 +13,7 @@ foreach ($topic in $topics) {
     }
 }
 
-$files = @("01_inventory_availability.sql", "02_low_stock_alerts.sql", "03_customer_loyalty.sql", "04_replenishment_requests.sql")
+$files = @("01_inventory_availability.sql", "02_low_stock_alerts.sql", "04_replenishment_requests.sql")
 
 do {
     try {

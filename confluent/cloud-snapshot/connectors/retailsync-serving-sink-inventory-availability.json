@@ -1,0 +1,33 @@
+﻿{
+    "name":  "retailsync-serving-sink-inventory-availability",
+    "type":  "sink",
+    "status":  "RUNNING",
+    "configs":  {
+                    "connection.host":  "ep-shy-poetry-bi4ecbs8.c-5.ap-southeast-1.aws.neon.tech",
+                    "connection.user":  "cdc_confluent_writer",
+                    "insert.mode":  "UPSERT",
+                    "name":  "retailsync-serving-sink-inventory-availability",
+                    "pk.fields":  "store_id,product_id",
+                    "topics":  "inventory.availability",
+                    "auto.create":  "false",
+                    "auto.evolve":  "false",
+                    "connection.port":  "5432",
+                    "connector.class":  "PostgresSink",
+                    "kafka.api.secret":  "\u003credacted\u003e",
+                    "kafka.region":  "ap-southeast-1",
+                    "pk.mode":  "record_key",
+                    "ssl.mode":  "require",
+                    "cloud.environment":  "prod",
+                    "cloud.provider":  "aws",
+                    "connection.password":  "\u003credacted\u003e",
+                    "db.name":  "neondb",
+                    "delete.enabled":  "true",
+                    "input.data.format":  "AVRO",
+                    "table.name.format":  "inventory_availability",
+                    "tasks.max":  "1",
+                    "input.key.format":  "AVRO",
+                    "kafka.api.key":  "\u003credacted\u003e",
+                    "kafka.auth.mode":  "KAFKA_API_KEY",
+                    "kafka.endpoint":  "SASL_SSL://pkc-312o0.ap-southeast-1.aws.confluent.cloud:9092"
+                }
+}

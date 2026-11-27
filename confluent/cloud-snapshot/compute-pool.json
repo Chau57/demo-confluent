@@ -1,12 +1,12 @@
 ﻿{
     "is_current":  false,
-    "id":  "lfcp-226650q",
+    "id":  "lfcp-nv1w6ok",
     "name":  "retailsync-pool",
     "cloud":  "AWS",
-    "environment":  "env-rgnp6k",
+    "environment":  "env-qn1yk2",
     "max_cfu":  5,
-    "region":  "us-east-1",
-    "currrent_cfu":  4,
+    "region":  "ap-southeast-1",
+    "currrent_cfu":  3,
     "status":  "PROVISIONED",
     "default_pool":  false
 }

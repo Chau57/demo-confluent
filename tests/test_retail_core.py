@@ -15,6 +15,7 @@ def test_api_contract_routes_exist() -> None:
     orders = source("backend/routers/orders.py")
     assert '@router.post("",' in orders
     assert '@router.post("/{order_id}/complete",' in orders
+    assert '@router.post("/{order_id}/receive",' in orders
     assert '@router.post("/{order_id}/returns",' in orders
     assert '@router.get("/{order_id}",' in orders
     assert 'prefix="/inventory/restocks"' in source("backend/routers/restocks.py")
@@ -23,7 +24,10 @@ def test_repeatable_seed_cardinality() -> None:
     assert "range(1, 201)" in seed
     assert "range(1, 101)" in seed
     assert "random.seed(42)" in seed
-def test_react_ui_exposes_four_business_areas() -> None:
-    ui = source("frontend/src/main.tsx")
-    for area in ("Products", "Sales / Checkout", "Inventory / Restock / Return", "Customer Loyalty"):
-        assert area in ui
+def test_static_ui_exposes_business_areas() -> None:
+    admin = source("backend/static/admin.html")
+    for area in ("Operate", "data-op=\"sell\"", "data-op=\"restock\"", "data-op=\"return\"", "Replenishment orchestration", "Real-Time Low-Stock Alerts"):
+        assert area in admin, area
+    customer = source("backend/static/customer.html")
+    for area in ("Products", "Shopping cart", "Order placed", "My orders", "Sign in"):
+        assert area in customer, area

@@ -1,0 +1,72 @@
+﻿[
+    {
+        "name":  "retailsync-ddl-d4c4f5911541",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:33.541514Z",
+        "statement":  "DROP TABLE IF EXISTS `inventory.availability`"
+    },
+    {
+        "name":  "retailsync-ddl-894271012272",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:33.841935Z",
+        "statement":  "CREATE TABLE IF NOT EXISTS `inventory.availability` (\n    store_id STRING NOT NULL,\n    product_id STRING NOT NULL,\n    quantity INT,\n    status STRING,\n    source_version BIGINT,\n    as_of TIMESTAMP_LTZ(3),\n    PRIMARY KEY (store_id, product_id) NOT ENFORCED\n) DISTRIBUTED BY HASH (store_id, product_id) INTO 6 BUCKETS\nWITH (\n    \u0027changelog.mode\u0027 = \u0027upsert\u0027,\n    \u0027kafka.cleanup-policy\u0027 = \u0027compact\u0027,\n    \u0027key.format\u0027 = \u0027avro-registry\u0027,\n    \u0027value.format\u0027 = \u0027avro-registry\u0027\n)"
+    },
+    {
+        "name":  "retailsync-inventory-availability",
+        "status":  "RUNNING",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:37.93313Z",
+        "statement":  "INSERT INTO `inventory.availability`\nSELECT\n    b.store_id,\n    b.product_id,\n    b.quantity,\n    CASE\n        WHEN b.quantity \u003c= 0 THEN \u0027OUT_OF_STOCK\u0027\n        WHEN b.quantity \u003c= COALESCE(p.low_stock_threshold, 10) THEN \u0027LOW_STOCK\u0027\n        ELSE \u0027IN_STOCK\u0027\n    END AS status,\n    b.`version` AS source_version,\n    b.`$rowtime` AS as_of\nFROM `retailsync.cdc.inventory_balances` AS b\nLEFT JOIN `retailsync.cdc.products` AS p\n    ON b.product_id = p.product_id"
+    },
+    {
+        "name":  "retailsync-ddl-9b5a40e0e144",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:44.650286Z",
+        "statement":  "DROP TABLE IF EXISTS `inventory.low_stock_alerts`"
+    },
+    {
+        "name":  "retailsync-ddl-e7ec518119d7",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:45.00426Z",
+        "statement":  "CREATE TABLE IF NOT EXISTS `inventory.low_stock_alerts` (\n    alert_id STRING NOT NULL,\n    store_id STRING,\n    product_id STRING,\n    old_status STRING,\n    new_status STRING,\n    quantity INT,\n    low_stock_threshold INT,\n    alert_time TIMESTAMP_LTZ(3),\n    PRIMARY KEY (alert_id) NOT ENFORCED\n) DISTRIBUTED BY HASH (alert_id) INTO 1 BUCKETS\nWITH (\n    \u0027changelog.mode\u0027 = \u0027upsert\u0027,\n    \u0027kafka.cleanup-policy\u0027 = \u0027delete\u0027,\n    \u0027kafka.retention.time\u0027 = \u00277 d\u0027,\n    \u0027key.format\u0027 = \u0027avro-registry\u0027,\n    \u0027value.format\u0027 = \u0027avro-registry\u0027\n)"
+    },
+    {
+        "name":  "retailsync-low-stock-alerts",
+        "status":  "RUNNING",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:49.153332Z",
+        "statement":  "INSERT INTO `inventory.low_stock_alerts`\nSELECT\n    CONCAT(b.store_id, \u0027:\u0027, b.product_id, \u0027:\u0027, CAST(b.`version` AS STRING)) AS alert_id,\n    b.store_id,\n    b.product_id,\n    \u0027IN_STOCK\u0027 AS old_status,\n    CASE\n        WHEN b.quantity \u003c= 0 THEN \u0027OUT_OF_STOCK\u0027\n        ELSE \u0027LOW_STOCK\u0027\n    END AS new_status,\n    b.quantity,\n    COALESCE(p.low_stock_threshold, 10) AS low_stock_threshold,\n    b.`$rowtime` AS alert_time\nFROM `retailsync.cdc.inventory_balances` AS b\nJOIN `retailsync.cdc.products` AS p\n    ON b.product_id = p.product_id\nWHERE b.quantity \u003c= COALESCE(p.low_stock_threshold, 10)"
+    },
+    {
+        "name":  "retailsync-ddl-6e282a7e6abb",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:52.702351Z",
+        "statement":  "DROP TABLE IF EXISTS `replenishment.requests`"
+    },
+    {
+        "name":  "retailsync-ddl-5d0a852b6ded",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:53.115043Z",
+        "statement":  "CREATE TABLE IF NOT EXISTS `replenishment.requests` (\n    to_store_id STRING NOT NULL,\n    product_id STRING NOT NULL,\n    source_dc_id STRING,\n    store_quantity INT,\n    low_stock_threshold INT,\n    dc_quantity INT,\n    suggested_qty INT,\n    source_version BIGINT,\n    as_of TIMESTAMP_LTZ(3),\n    PRIMARY KEY (to_store_id, product_id) NOT ENFORCED\n) DISTRIBUTED BY HASH (to_store_id, product_id) INTO 1 BUCKETS\nWITH (\n    \u0027changelog.mode\u0027 = \u0027upsert\u0027,\n    \u0027kafka.cleanup-policy\u0027 = \u0027compact\u0027,\n    \u0027key.format\u0027 = \u0027avro-registry\u0027,\n    \u0027value.format\u0027 = \u0027avro-registry\u0027\n)"
+    },
+    {
+        "name":  "retailsync-replenishment-requests",
+        "status":  "RUNNING",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-26T07:49:57.291464Z",
+        "statement":  "INSERT INTO `replenishment.requests`\nSELECT\n    b.store_id AS to_store_id,\n    b.product_id,\n    d.store_id AS source_dc_id,\n    b.quantity AS store_quantity,\n    p.low_stock_threshold,\n    d.quantity AS dc_quantity,\n    LEAST(2 * p.low_stock_threshold - b.quantity, d.quantity) AS suggested_qty,\n    b.`version` AS source_version,\n    b.`$rowtime` AS as_of\nFROM `retailsync.cdc.inventory_balances` AS b\nJOIN `retailsync.cdc.stores` AS s\n    ON b.store_id = s.store_id AND s.node_type = \u0027STORE\u0027\nJOIN `retailsync.cdc.products` AS p\n    ON b.product_id = p.product_id\nJOIN `retailsync.cdc.inventory_balances` AS d\n    ON d.product_id = b.product_id\nJOIN `retailsync.cdc.stores` AS dc\n    ON d.store_id = dc.store_id AND dc.node_type = \u0027DC\u0027\nWHERE b.quantity \u003c= p.low_stock_threshold\n  AND d.quantity \u003e 0"
+    },
+    {
+        "name":  "i-s-f644d0f2-2673-4353-b64a-9eb319a09691",
+        "status":  "COMPLETED",
+        "compute_pool":  "lfcp-nv1w6ok",
+        "creation_date":  "2026-11-27T04:14:40.364636Z",
+        "statement":  "(\n        SELECT\n          \u0027COLUMNS\u0027 AS `view`,\n           COLUMN_NAME as column_name,\nORDINAL_POSITION as column_pos,\nFULL_DATA_TYPE as column_type,\nIS_NULLABLE as is_nullable,\nIS_GENERATED as is_generated,\nIS_HIDDEN as is_hidden,\nIS_METADATA as is_metadata,\nIS_PERSISTED as is_persisted,\nMETADATA_KEY as metadata_key,\nGENERATION_EXPRESSION as generation_expression,\nDISTRIBUTION_ORDINAL_POSITION as distribution_ordinal_position,\nCAST(NULL AS STRING) as constraint_name,\nCAST(NULL AS STRING) as watermark_column,\nCAST(NULL AS STRING) as watermark_expression,\nCAST(NULL AS STRING) as constraint_type,\nCAST(NULL AS STRING) as option_key,\nCAST(NULL AS STRING) as option_value\n        FROM\n        `INFORMATION_SCHEMA`.`COLUMNS`\n        WHERE\n        TABLE_NAME = \u0027retailsync.cdc.sales_order_items\u0027 AND\n        TABLE_CATALOG = \u0027inventory-sg\u0027 AND\n        TABLE_SCHEMA = \u0027retailsync\u0027\n      )\nUNION ALL\n(\n        SELECT\n          \u0027KEY_COLUMN_USAGE\u0027 AS `view`,\n           COLUMN_NAME as column_name,\nORDINAL_POSITION as column_pos,\nCAST(NULL AS STRING) as column_type,\nCAST(NULL AS STRING) as is_nullable,\nCAST(NULL AS STRING) as is_generated,\nCAST(NULL AS STRING) as is_hidden,\nCAST(NULL AS STRING) as is_metadata,\nCAST(NULL AS STRING) as is_persisted,\nCAST(NULL AS STRING) as metadata_key,\nCAST(NULL AS STRING) as generation_expression,\nCAST(NULL AS INT) as distribution_ordinal_position,\nCONSTRAINT_NAME as constraint_name,\nCAST(NULL AS STRING) as watermark_column,\nCAST(NULL AS STRING) as watermark_expression,\nCAST(NULL AS STRING) as constraint_type,\nCAST(NULL AS STRING) as option_key,\nCAST(NULL AS STRING) as option_value\n        FROM\n        `INFORMATION_SCHEMA`.`KEY_COLUMN_USAGE`\n        WHERE\n        TABLE_NAME = \u0027retailsync.cdc.sales_order_items\u0027 AND\n        TABLE_CATALOG = \u0027inventory-sg\u0027 AND\n        TABLE_SCHEMA = \u0027retailsync\u0027\n      )\nUNION ALL\n(\n        SELECT\n          \u0027TABLES\u0027 AS `view`,\n           CAST(NULL AS STRING) as column_name,\nCAST(NULL AS INT) as column_pos,\nCAST(NULL AS STRING) as column_type,\nCAST(NULL AS STRING) as is_nullable,\nCAST(NULL AS STRING) as is_generated,\nCAST(NULL AS STRING) as is_hidden,\nCAST(NULL AS STRING) as is_metadata,\nCAST(NULL AS STRING) as is_persisted,\nCAST(NULL AS STRING) as metadata_key,\nCAST(NULL AS STRING) as generation_expression,\nCAST(NULL AS INT) as distribution_ordinal_position,\nCAST(NULL AS STRING) as constraint_name,\nWATERMARK_COLUMN as watermark_column,\nWATERMARK_EXPRESSION as watermark_expression,\nCAST(NULL AS STRING) as constraint_type,\nCAST(NULL AS STRING) as option_key,\nCAST(NULL AS STRING) as option_value\n        FROM\n        `INFORMATION_SCHEMA`.`TABLES`\n        WHERE\n        TABLE_NAME = \u0027retailsync.cdc.sales_order_items\u0027 AND\n        TABLE_CATALOG = \u0027inventory-sg\u0027 AND\n        TABLE_SCHEMA = \u0027retailsync\u0027\n      )\nUNION ALL\n(\n        SELECT\n          \u0027TABLE_CONSTRAINTS\u0027 AS `view`,\n           CAST(NULL AS STRING) as column_name,\nCAST(NULL AS INT) as column_pos,\nCAST(NULL AS STRING) as column_type,\nCAST(NULL AS STRING) as is_nullable,\nCAST(NULL AS STRING) as is_generated,\nCAST(NULL AS STRING) as is_hidden,\nCAST(NULL AS STRING) as is_metadata,\nCAST(NULL AS STRING) as is_persisted,\nCAST(NULL AS STRING) as metadata_key,\nCAST(NULL AS STRING) as generation_expression,\nCAST(NULL AS INT) as distribution_ordinal_position,\nCONSTRAINT_NAME as constraint_name,\nCAST(NULL AS STRING) as watermark_column,\nCAST(NULL AS STRING) as watermark_expression,\nCONSTRAINT_TYPE as constraint_type,\nCAST(NULL AS STRING) as option_key,\nCAST(NULL AS STRING) as option_value\n        FROM\n        `INFORMATION_SCHEMA`.`TABLE_CONSTRAINTS`\n        WHERE\n        TABLE_NAME = \u0027retailsync.cdc.sales_order_items\u0027 AND\n        TABLE_CATALOG = \u0027inventory-sg\u0027 AND\n        TABLE_SCHEMA = \u0027retailsync\u0027\n      )\nUNION ALL\n(\n        SELECT\n          \u0027TABLE_OPTIONS\u0027 AS `view`,\n           CAST(NULL AS STRING) as column_name,\nCAST(NULL AS INT) as column_pos,\nCAST(NULL AS STRING) as column_type,\nCAST(NULL AS STRING) as is_nullable,\nCAST(NULL AS STRING) as is_generated,\nCAST(NULL AS STRING) as is_hidden,\nCAST(NULL AS STRING) as is_metadata,\nCAST(NULL AS STRING) as is_persisted,\nCAST(NULL AS STRING) as metadata_key,\nCAST(NULL AS STRING) as generation_expression,\nCAST(NULL AS INT) as distribution_ordinal_position,\nCAST(NULL AS STRING) as constraint_name,\nCAST(NULL AS STRING) as watermark_column,\nCAST(NULL AS STRING) as watermark_expression,\nCAST(NULL AS STRING) as constraint_type,\nOPTION_KEY as option_key,\nOPTION_VALUE as option_value\n        FROM\n        `INFORMATION_SCHEMA`.`TABLE_OPTIONS`\n        WHERE\n        TABLE_NAME = \u0027retailsync.cdc.sales_order_items\u0027 AND\n        TABLE_CATALOG = \u0027inventory-sg\u0027 AND\n        TABLE_SCHEMA = \u0027retailsync\u0027\n      )\n"
+    }
+]

@@ -11,9 +11,12 @@ accept an `Idempotency-Key` header.
 | `GET /products` | Browse active catalog products |
 | `GET /stores` | Browse active selling stores. `?node_type=DC` lists distribution centers, `?node_type=ALL` both |
 | `GET /customers` | Find customers for checkout |
+| `POST /customers/login` | Passwordless demo sign-in by exact email or phone |
+| `GET /orders?customer_id={id}` | List the signed-in customer's order history |
 | `GET /inventory?store_id=...` | Read authoritative balances |
 | `POST /orders` | Create a pending order with price snapshots |
 | `POST /orders/{order_id}/complete` | Atomically validate stock and complete the sale |
+| `POST /orders/{order_id}/receive` | Customer confirms delivery (`SHIPPING` to `DELIVERED`) and starts the 3-day return window |
 | `GET /orders/{order_id}` | Read order, items, and eligible return quantities |
 | `POST /inventory/restocks` | Atomically restock one product |
 | `POST /transfers` | Request stock from a distribution center for a store (`REQUESTED`, no stock moves) |
@@ -21,9 +24,8 @@ accept an `Idempotency-Key` header.
 | `POST /transfers/{id}/ship` | `REQUESTED` to `SHIPPED`: take the stock out of the distribution center |
 | `POST /transfers/{id}/receive` | `SHIPPED` to `RECEIVED`: add the stock to the store |
 | `POST /transfers/{id}/cancel` | `REQUESTED` to `CANCELLED` (not allowed once shipped) |
-| `POST /orders/{order_id}/returns` | Create a validated partial/full return |
+| `POST /orders/{order_id}/returns` | Return within 3 days after delivery; a full return sets `RETURNED`, otherwise the order becomes `COMPLETED` after the window |
 | `GET /inventory/availability` | Read Flink-derived availability/status |
-| `GET /customers/{customer_id}/loyalty` | Read Flink-derived points and tier |
 
 ## Errors and idempotency
 

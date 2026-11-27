@@ -5,18 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="description" content="RetailSync demo dashboard: follow one inventory change from PostgreSQL through Confluent to Flink.">
-  <title>RetailSync — Pipeline demo</title>
-  <link rel="stylesheet" href="/admin.css?v=8">
-  <script src="/admin.js?v=8" defer></script>
+  <title>RetailSync — Admin</title>
+  <link rel="stylesheet" href="/admin.css?v=20">
+  <script src="/admin.js?v=13" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/admin" aria-label="RetailSync demo home"><span class="brand-mark">R</span><span>RetailSync <small>pipeline demo</small></span></a>
+    <a class="brand" href="/admin" aria-label="RetailSync admin home"><span class="brand-mark">R</span><span>RetailSync <small>admin</small></span></a>
     <nav aria-label="Pages">
-      <a href="#pipeline">Pipeline</a>
-      <a href="#operate">Operate</a>
-      <a href="#replenish">Replenish</a>
-      <a href="#compare">Compare</a>
       <a href="/customer">Storefront</a>
       <a href="/docs">API docs</a>
     </nav>
@@ -24,103 +20,185 @@
   </header>
 
   <main>
-    <section class="hero-panel">
-      <div class="intro">
-        <div>
-        <span class="eyebrow">Confluent Cloud · CDC + Flink</span>
-        <h1>Make one change. Watch it arrive three times.</h1>
-        <p>An order, restock or return is committed to the <strong>source</strong> database first. Debezium and Kafka carry it to the <strong>replica</strong>. Flink derives <strong>availability</strong> from the same stream. This page shows each copy side by side and measures how long each one takes.</p>
-        </div>
-        <button id="btn-guided" class="secondary-button" type="button">▶ Run guided demo</button>
-      </div>
+    <nav class="admin-page-tabs" role="tablist" aria-label="Admin pages">
+      <button type="button" class="active" role="tab" aria-selected="true" data-admin-tab="flow"><span>Confluent flow</span><small>Live CDC demo</small></button>
+      <button type="button" role="tab" aria-selected="false" data-admin-tab="orders"><span>Orders</span><small>Management &amp; tracking</small></button>
+      <button type="button" role="tab" aria-selected="false" data-admin-tab="master"><span>Master data</span><small>Customers, stores, products</small></button>
+    </nav>
 
-      <section class="stats" aria-label="Summary">
-        <article class="stat"><span>Source (truth)</span><strong id="stat-source">—</strong><small id="stat-source-sub">units in selected store</small></article>
-        <article class="stat" id="stat-replica-card"><span>Replica (Debezium → JDBC)</span><strong id="stat-replica">—</strong><small id="stat-replica-sub">rows in sync</small></article>
-        <article class="stat" id="stat-serving-card"><span>Availability (Flink)</span><strong id="stat-serving">—</strong><small id="stat-serving-sub">rows in sync</small></article>
+    <section id="orders-page" class="admin-page orders-page" data-admin-page="orders" hidden>
+      <div class="page-heading">
+        <div><span class="eyebrow">Order operations</span><h1>Order management &amp; tracking</h1><p>Track recent orders from creation through completion, including store, customer, value and purchased items.</p></div>
+        <button id="orders-refresh" class="secondary-button" type="button">Refresh orders</button>
+      </div>
+      <section class="stats order-stats" aria-label="Order summary">
+        <article class="stat"><span>Recent orders</span><strong id="orders-total">—</strong><small>latest loaded records</small></article>
+        <article class="stat ok"><span>Completed</span><strong id="orders-completed">—</strong><small>fulfilled orders</small></article>
+        <article class="stat"><span>Pending</span><strong id="orders-pending">—</strong><small>awaiting completion</small></article>
+        <article class="stat"><span>Completed revenue</span><strong id="orders-revenue">—</strong><small>within loaded records</small></article>
+      </section>
+      <section class="card orders-card">
+        <div class="orders-toolbar">
+          <label class="inline-field">Search<input id="orders-search" type="search" placeholder="Order ID, customer or store" autocomplete="off"></label>
+          <label class="inline-field">Status<select id="orders-status"><option value="ALL">All statuses</option><option value="COMPLETED">Completed</option><option value="PENDING">Pending</option><option value="CANCELLED">Cancelled</option></select></label>
+          <span id="orders-updated" class="muted" aria-live="polite"></span>
+        </div>
+        <div class="table-wrap orders-table"><table><thead><tr><th>Order</th><th>Created</th><th>Store</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Status</th></tr></thead><tbody id="orders-body"><tr><td colspan="7" class="empty">Loading orders…</td></tr></tbody></table></div>
       </section>
     </section>
 
-    <nav class="journey-nav" aria-label="Demo journey">
-      <a href="#pipeline"><b>1</b><span>Observe<small>Declared lineage</small></span></a>
-      <a href="#operate"><b>2</b><span>Operate<small>Create a change</small></span></a>
-      <a href="#replenish"><b>3</b><span>Orchestrate<small>DC → store</small></span></a>
-      <a href="#compare"><b>4</b><span>Verify<small>Compare every copy</small></span></a>
+    <section class="hero-panel admin-page" data-admin-page="flow">
+      <div class="intro">
+        <div>
+        <span class="eyebrow"><i></i> Live · Confluent Cloud</span>
+        <h1>Make one change. Watch it flow.</h1>
+        <p>Update inventory in PostgreSQL, then watch Debezium and Flink bring every copy into sync.</p>
+        </div>
+        <button id="btn-guided" class="primary-button hero-action" type="button">Run the demo <span aria-hidden="true">→</span></button>
+      </div>
+
+      <section class="stats" aria-label="Summary">
+        <article class="stat"><span><b>1</b> PostgreSQL</span><strong id="stat-source">—</strong><small id="stat-source-sub">source of truth</small></article>
+        <article class="stat" id="stat-replica-card"><span><b>2</b> Debezium replica</span><strong id="stat-replica">—</strong><small id="stat-replica-sub">rows in sync</small></article>
+        <article class="stat" id="stat-serving-card"><span><b>3</b> Flink view</span><strong id="stat-serving">—</strong><small id="stat-serving-sub">rows in sync</small></article>
+      </section>
+    </section>
+
+    <section id="management" class="card management-card admin-page" data-admin-page="master" hidden>
+      <div class="card-heading management-heading">
+        <div><span class="section-kicker">Admin workspace</span><h2>Master data management</h2><p>Manage customers, stores and products independently. Changes are committed to Source PostgreSQL and published through the existing CDC pipeline.</p></div>
+        <span id="management-status" class="tag" aria-live="polite">Ready</span>
+      </div>
+
+      <div class="management-tabs" role="tablist" aria-label="Master data area">
+        <button type="button" class="active" role="tab" aria-selected="true" data-entity="customers"><span>Customers</span><strong id="customers-count">—</strong></button>
+        <button type="button" role="tab" aria-selected="false" data-entity="stores"><span>Stores</span><strong id="stores-count">—</strong></button>
+        <button type="button" role="tab" aria-selected="false" data-entity="products"><span>Products</span><strong id="products-count">—</strong></button>
+      </div>
+
+      <div class="management-panel" data-panel="customers">
+        <div class="management-toolbar">
+          <label class="inline-field">Search customers<input id="customers-search" type="search" placeholder="Name, email or phone" autocomplete="off"></label>
+          <button class="primary-button management-add" type="button" data-add="customers">+ Add customer</button>
+        </div>
+        <div class="table-wrap management-table"><table><thead><tr><th>Customer</th><th>Email</th><th>Phone</th><th class="actions-col">Actions</th></tr></thead><tbody id="customers-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+
+      <div class="management-panel" data-panel="stores" hidden>
+        <div class="management-toolbar">
+          <label class="inline-field">Search stores<input id="stores-search" type="search" placeholder="Code, name or location" autocomplete="off"></label>
+          <button class="primary-button management-add" type="button" data-add="stores">+ Add store</button>
+        </div>
+        <div class="table-wrap management-table"><table><thead><tr><th>Code</th><th>Store</th><th>Type</th><th>Location</th><th class="actions-col">Actions</th></tr></thead><tbody id="stores-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+
+      <div class="management-panel" data-panel="products" hidden>
+        <div class="management-toolbar">
+          <label class="inline-field">Search products<input id="products-search" type="search" placeholder="SKU, name or category" autocomplete="off"></label>
+          <button class="primary-button management-add" type="button" data-add="products">+ Add product</button>
+        </div>
+        <div class="table-wrap management-table"><table><thead><tr><th>SKU</th><th>Product</th><th>Category</th><th class="num">Price</th><th class="num">Low stock</th><th class="actions-col">Actions</th></tr></thead><tbody id="products-body"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody></table></div>
+      </div>
+    </section>
+
+    <dialog id="entity-dialog" class="entity-dialog">
+      <form id="entity-form" method="dialog" novalidate>
+        <div class="dialog-heading"><div><span class="section-kicker">Master data</span><h2 id="entity-dialog-title">Add record</h2></div><button id="entity-dialog-close" class="icon-button" type="button" aria-label="Close">×</button></div>
+        <div id="entity-fields" class="entity-fields"></div>
+        <p id="entity-message" class="message err" hidden role="status"></p>
+        <div class="dialog-actions"><button id="entity-cancel" class="secondary-button" type="button">Cancel</button><button id="entity-save" class="primary-button" type="submit">Save</button></div>
+      </form>
+    </dialog>
+
+    <nav class="journey-nav admin-page" data-admin-page="flow" aria-label="Demo journey">
+      <a href="#operate" class="active"><b>01</b><span>Run demo</span></a>
+      <a href="#compare"><b>02</b><span>Verify sync</span></a>
+      <a href="#details"><b>03</b><span>Explore details</span></a>
     </nav>
 
-    <div class="demo-workspace">
+    <div class="demo-workspace admin-page" data-admin-page="flow">
+    <details id="details" class="demo-disclosure architecture-disclosure">
+      <summary><span><b>Architecture</b><small>Connector, topic and Flink lineage</small></span><em>View details</em></summary>
     <section id="pipeline" class="card workspace-section">
       <div class="card-heading">
-        <div><span class="section-kicker">01 · Observe</span><h2>Declared lineage + live inventory trace</h2><p>The complete topology comes from connector configs, Flink SQL and API routes. Live highlighting follows the selected inventory change through that larger graph.</p></div>
+        <div><span class="section-kicker">02 · Explain the flow</span><h2>Declared lineage + live inventory trace</h2><p>The complete topology comes from connector configs, Flink SQL and API routes. Live highlighting follows the selected inventory change through that larger graph.</p></div>
         <span id="pipeline-caption" class="tag">Idle</span>
       </div>
 
       <div class="lineage-counts" aria-label="Declared lineage counts">
-        <span><strong>11</strong> source tables</span><span><strong>2</strong> Debezium connectors</span><span><strong>11</strong> CDC topics</span><span><strong>4</strong> Flink jobs</span><span><strong>3</strong> served APIs</span>
+        <span>11 source tables</span><span>2 Debezium connectors</span><span>11 CDC topics</span><span>3 Flink Cloud jobs</span><span>11 JDBC sinks</span><span>2 serving sinks</span>
       </div>
       <div class="pipeline-legend" aria-label="Map legend">
-        <span><i class="legend-line solid"></i>Observed by this page</span>
-        <span><i class="legend-line dashed"></i>Declared / inferred</span>
-        <span><i class="legend-dot live"></i>Live inventory trace</span>
+        <span><i class="legend-line solid"></i>Declared lineage</span>
+        <span><i class="legend-dot live"></i>Live inventory trace (in flight)</span>
         <span><i class="legend-dot complete"></i>Version arrived</span>
       </div>
 
-      <div class="pipeline-map horizontal-lineage" aria-label="RetailSync declared data lineage from left to right">
-        <div class="horizontal-stage source-stage">
-          <span class="stage-label"><b>1</b> Write</span>
-          <div class="stage-context"><span>Browser</span><i>→</i><span>FastAPI</span><i>→</i><span>ACID</span></div>
-          <div class="pnode observed" id="n-source"><div class="pnode-icon pg">▤</div><div class="pnode-body"><strong>Source PostgreSQL</strong><small>11 governed source tables</small><span class="pnode-status" id="s-source">Idle</span></div></div>
+      <div class="lineage-map" aria-label="RetailSync declared data lineage from left to right">
+        <div class="lineage-core-flow">
+          <article class="lnode api-node"><span>Write path</span><b>FastAPI write API</b><small>orders · returns · inventory · transfers</small></article>
+          <div class="ledge"><small>atomic txn</small><i></i></div>
+          <article class="lnode db-node" id="n-source"><span>Source of truth</span><b>Source PostgreSQL</b><small>11 governed source tables</small><em class="lstatus" id="s-source">Idle</em></article>
+          <div class="ledge split-edge" id="a-wal"><small>WAL (pgoutput) ×2</small><i></i></div>
+          <div class="connector-pair">
+            <article class="lnode connector-node"><span>Reference connector</span><b>retailsync-debezium-reference</b><small>categories · products · stores · customers</small></article>
+            <article class="lnode connector-node" id="n-debezium"><span>Transactions connector</span><b>retailsync-debezium-transactions</b><small>balances · orders · returns · restocks · transfers</small><em class="lstatus" id="s-debezium">Idle</em></article>
+          </div>
+          <div class="ledge merge-edge" id="a-avro"><small>Avro rows</small><i></i></div>
+          <article class="lnode topic-node cdc-node" id="n-kafka"><span>Kafka changelog</span><b>retailsync.cdc.*</b><small>11 CDC topics</small><em class="lstatus" id="s-kafka">Idle</em></article>
         </div>
 
-        <div class="pipe horizontal-bridge" id="a-wal"><i class="pipe-line"></i><span class="pipe-label">WAL · pgoutput</span></div>
+        <div class="lfan-label"><i></i><span>Independent consumers of the same CDC topics</span><i></i></div>
+        <div class="lineage-routes">
+          <div class="lineage-route replica-route">
+            <span class="route-name">Row-for-row replication</span><span class="route-origin">retailsync.cdc.*</span>
+            <div class="ledge"><small>upsert</small><i></i></div>
+            <article class="lnode connector-node"><b>11 JDBC sinks</b><small>managed sink connectors</small></article>
+            <div class="ledge" id="a-sink"><i></i></div>
+            <article class="lnode db-node" id="n-replica"><b>Replica tables</b><small>11 operational copies</small><em class="lstatus" id="s-replica">Idle</em></article>
+            <div class="ledge"><small>read</small><i></i></div>
+            <article class="lnode api-node"><b>Derived-read endpoints</b><small>backend/routers/serving.py</small></article>
+          </div>
 
-        <div class="horizontal-stage capture-stage">
-          <span class="stage-label"><b>2</b> Capture</span>
-          <div class="connector-stack">
-            <div class="pnode inferred context-node lineage-node"><div class="pnode-icon dbz">R</div><div class="pnode-body"><strong>Reference connector</strong><small>4 master-data tables</small><span class="pnode-status static-status">Debezium</span></div></div>
-            <div class="pnode inferred lineage-node" id="n-debezium"><div class="pnode-icon dbz">T</div><div class="pnode-body"><strong>Transactions connector</strong><small>7 operational tables</small><span class="pnode-status" id="s-debezium">Idle</span></div></div>
+          <div class="lineage-route flink-route">
+            <span class="route-name">Availability</span><span class="route-origin">retailsync.cdc.*</span>
+            <div class="ledge" id="a-flink-in"><i></i></div>
+            <article class="lnode job-node" id="n-flink"><b>Flink Cloud<br>retailsync-inventory-availability</b><small>balances + products</small><em class="lstatus" id="s-flink">Idle</em></article>
+            <div class="ledge"><i></i></div>
+            <article class="lnode topic-node"><b>inventory.availability</b><small>derived topic</small></article>
+            <div class="ledge"><small>upsert</small><i></i></div>
+            <article class="lnode connector-node"><b>retailsync-serving-sink-<br>inventory-availability</b><small>managed JDBC sink</small></article>
+            <div class="ledge" id="a-flink-out"><i></i></div>
+            <span class="route-target" id="n-serving">Serving PostgreSQL<em class="lstatus" id="s-serving">Idle</em></span>
+          </div>
+
+          <div class="lineage-route flink-route">
+            <span class="route-name">Low-stock alerts</span><span class="route-origin">retailsync.cdc.*</span>
+            <div class="ledge"><i></i></div>
+            <article class="lnode job-node"><b>Flink Cloud<br>retailsync-low-stock-alerts</b><small>balances + products</small></article>
+            <div class="ledge"><i></i></div>
+            <article class="lnode topic-node"><b>inventory.low_stock_alerts</b><small>derived topic</small></article>
+            <div class="ledge"><small>upsert</small><i></i></div>
+            <article class="lnode connector-node"><b>retailsync-serving-sink-<br>low-stock-alerts</b><small>managed JDBC sink</small></article>
+            <div class="ledge"><i></i></div>
+            <span class="route-target">Serving PostgreSQL</span>
+          </div>
+
+          <div class="lineage-route flink-route replenishment-route">
+            <span class="route-name">Replenishment</span><span class="route-origin">retailsync.cdc.*</span>
+            <div class="ledge"><i></i></div>
+            <article class="lnode job-node"><b>Flink Cloud<br>retailsync-replenishment-requests</b><small>balances + products + stores</small></article>
+            <div class="ledge"><i></i></div>
+            <article class="lnode topic-node"><b>replenishment.requests</b><small>consumed by demo worker</small></article>
           </div>
         </div>
-
-        <div class="pipe horizontal-bridge" id="a-avro"><i class="pipe-line"></i><span class="pipe-label">Avro envelopes</span></div>
-
-        <div class="horizontal-stage kafka-stage">
-          <span class="stage-label"><b>3</b> Distribute</span>
-          <div class="pnode inferred hub-node" id="n-kafka"><div class="pnode-icon kafka">◈</div><div class="pnode-body"><strong>retailsync.cdc.*</strong><small>11 compacted CDC topics</small><span class="pnode-status" id="s-kafka">Idle</span></div></div>
-          <span class="fanout-chip">fan out ×2</span>
-        </div>
-
-        <div class="fanout-bridge" aria-hidden="true"><i></i><i></i></div>
-
-        <div class="horizontal-stage consume-stage">
-          <span class="stage-label"><b>4</b> Consume independently</span>
-          <div class="horizontal-branch replica-path">
-            <span class="path-label">Replication</span>
-            <div class="pipe" id="a-sink"><i class="pipe-line"></i><span class="pipe-label">11 JDBC sinks</span></div>
-            <div class="pnode observed" id="n-replica"><div class="pnode-icon rep">▦</div><div class="pnode-body"><strong>Replica tables</strong><small>11 operational copies</small><span class="pnode-status" id="s-replica">Idle</span></div></div>
-          </div>
-          <div class="horizontal-branch flink-path">
-            <span class="path-label">Stream processing</span>
-            <div class="pipe" id="a-flink-in"><i class="pipe-line"></i><span class="pipe-label">CDC joins</span></div>
-            <div class="pnode inferred" id="n-flink"><div class="pnode-icon flink">ƒ</div><div class="pnode-body"><strong>4 Flink Cloud jobs</strong><small>availability · alerts · loyalty · replenishment</small><span class="pnode-status" id="s-flink">Idle</span></div></div>
-            <div class="pipe" id="a-flink-out"><i class="pipe-line"></i><span class="pipe-label">3 serving sinks</span></div>
-            <div class="pnode observed" id="n-serving"><div class="pnode-icon srv">✓</div><div class="pnode-body"><strong>Serving + APIs</strong><small>3 tables → 3 read endpoints</small><span class="pnode-status" id="s-serving">Idle</span></div></div>
-          </div>
-        </div>
-      </div>
-      <div class="lineage-products" aria-label="Flink data products">
-        <div class="lineage-products-heading"><h3>Four Flink data products</h3><p>Each row shows its exact CDC inputs, output topic and final consumer from the generated lineage.</p></div>
-        <div class="lineage-product header-row" aria-hidden="true"><span>CDC inputs</span><span>Flink Cloud job</span><span>Output topic</span><span>Materialized or consumed by</span></div>
-        <div class="lineage-product"><span><code>inventory_balances</code><code>products</code></span><strong>Inventory availability</strong><code>inventory.availability</code><span>Serving sink → <code>inventory_availability</code> → availability API</span></div>
-        <div class="lineage-product"><span><code>inventory_balances</code><code>products</code></span><strong>Low-stock alerts</strong><code>inventory.low_stock_alerts</code><span>Serving sink → <code>low_stock_alerts</code> → alerts API</span></div>
-        <div class="lineage-product"><span><code>sales_orders</code><code>sales_returns</code></span><strong>Customer loyalty</strong><code>customer.loyalty_scores</code><span>Serving sink → <code>customer_loyalty_accounts</code> → loyalty API</span></div>
-        <div class="lineage-product replen-product"><span><code>inventory_balances</code><code>products</code><code>stores</code></span><strong>Replenishment requests</strong><code>replenishment.requests</code><span>Topic only in declared lineage; demo consumer continues the loop below</span></div>
       </div>
       <p class="pipeline-note"><strong>Declared versus observed:</strong> this topology describes configured lineage, not proof of flow. The live tracker observes source, replica and serving rows; intermediate connector, Kafka and Flink stages are inferred from downstream version arrival.</p>
     </section>
+    </details>
     <div class="grid-2 workspace-split">
       <section id="operate" class="card">
-        <div class="card-heading"><div><span class="section-kicker">02 · Operate</span><h2>Operate <span id="node-tag" class="tag"></span></h2><p>Writes go to the source database only.</p></div><label class="inline-field">Store or distribution center
+        <div class="card-heading"><div><span class="section-kicker">01 · Run demo · Change</span><h2>Operate <span id="node-tag" class="tag"></span></h2><p>Writes go to the source database only.</p></div><label class="inline-field">Store or distribution center
           <select id="store-select" disabled><option>Loading…</option></select></label></div>
         <p id="dc-note" class="message warn" hidden role="status">Distribution center selected. Its stock is the warehouse supply for stores. You can restock it here; sales and returns apply to stores only.</p>
 
@@ -151,16 +229,24 @@
       </section>
 
       <section class="card">
-        <div class="card-heading"><div><h2>Latest change</h2><p id="latest-sub">Run an operation to see it travel.</p></div><span class="tag" id="latest-tag">None</span></div>
+        <div class="card-heading"><div><span class="section-kicker">01 · Run demo · Watch</span><h2>One inventory number, three copies</h2><p id="latest-sub">Run an operation to see it travel.</p></div><span class="tag" id="latest-tag">None</span></div>
+        <div class="copy-grid" aria-label="Latest inventory quantity in source, replica and Flink">
+          <article class="copy-card source-copy"><span>1 · Source</span><strong id="copy-source">—</strong><small id="copy-source-meta">PostgreSQL authority</small></article>
+          <article class="copy-card"><span>2 · Replica</span><strong id="copy-replica">—</strong><small id="copy-replica-meta">Debezium → JDBC</small></article>
+          <article class="copy-card"><span>3 · Flink</span><strong id="copy-flink">—</strong><small id="copy-flink-meta">Derived availability</small></article>
+        </div>
+        <p class="write-path-note"><strong>Write path:</strong> the API waits only for Source. Replica and Flink catch up asynchronously.</p>
         <ol id="timeline" class="timeline"></ol>
         <p id="timeline-empty" class="empty">Nothing yet. Pick a product and press the button.</p>
       </section>
     </div>
 
+    <details class="demo-disclosure automation-disclosure">
+      <summary><span><b>Automation scenarios</b><small>Low-stock alerts and replenishment</small></span><em>View details</em></summary>
     <section id="replenish" class="card workspace-section">
       <div class="card-heading">
         <div>
-          <span class="section-kicker">03 · Orchestrate</span><h2>Replenishment orchestration <span class="tag tag-flink">Flink → Kafka → API</span></h2>
+          <span class="section-kicker">03 · Automate · Action</span><h2>Replenishment orchestration <span class="tag tag-flink">Flink → Kafka → API</span></h2>
           <p>When a store runs low, Flink asks the distribution center for stock. A consumer turns that request into a transfer. Shipping takes stock out of the DC, receiving adds it to the store, and the new balance travels back through CDC so Flink withdraws the request.</p>
         </div>
         <span class="tag" id="replen-tag">Idle</span>
@@ -211,29 +297,24 @@
     </section>
 
 
-    <section class="card">
-      <div class="card-heading"><div><h2>Operation history</h2><p>Measured from the browser clock: time from the source commit response until each copy showed the new version.</p></div><span class="tag" id="history-count">0</span></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Operation</th><th>Product</th><th class="num">Version</th><th>Replica</th><th>Flink</th></tr></thead>
-          <tbody id="history-body"><tr><td colspan="5" class="empty">No operations yet.</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="card workspace-section alerts-card-middle" id="alerts-container">
-      <div class="card-heading">
-        <div>
-          <h2>⚡ Real-Time Low-Stock Alerts <span class="tag tag-flink">Flink Stream Processing</span></h2>
-          <p>Instant alerts emitted by Apache Flink when a product's stock crosses its low-stock threshold.</p>
+      <div class="card-heading alert-section-heading">
+        <div class="alert-heading-copy">
+          <div class="alert-title-row">
+            <span class="alert-heading-icon" aria-hidden="true">↘</span>
+            <div><span class="section-kicker">03 · Automate · Signal</span><h2>Low-stock alerts</h2></div>
+          </div>
+          <p>Flink emits an event whenever inventory crosses a product's low-stock threshold.</p>
         </div>
+        <span class="alert-stream-state"><i></i> Flink stream</span>
       </div>
-      <ul id="alerts" class="alerts"><li class="empty">Loading alerts…</li></ul>
+      <ul id="alerts" class="alerts"><li class="alert-empty"><span class="alert-empty-icon" aria-hidden="true">···</span><span><strong>Loading alerts</strong><small>Reading the latest stream events…</small></span></li></ul>
     </section>
+    </details>
 
     <section id="compare" class="card workspace-section">
       <div class="card-heading">
-        <div><span class="section-kicker">04 · Verify</span><h2>Source vs replica vs Flink <span id="row-count" class="muted"></span></h2><p>Same store, three copies. A row is “in sync” when the copy reached the source version with the same quantity.</p></div>
+        <div><span class="section-kicker">04 · Verify consistency</span><h2>Source vs replica vs Flink <span id="row-count" class="muted"></span></h2><p>Same store, three copies. A row is “in sync” when the copy reached the source version with the same quantity.</p></div>
         <div class="filters">
           <label class="inline-field">Search<input id="search" type="search" placeholder="SKU or name" autocomplete="off"></label>
           <label class="check"><input id="only-diff" type="checkbox"> Only differences</label>

@@ -1,128 +1,392 @@
 ﻿[
-  {
-    "name": "__debezium-heartbeat.retailsync-ref",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "__debezium-heartbeat.retailsync-txn",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "customer.loyalty_scores",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "inventory.availability",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 6
-  },
-  {
-    "name": "inventory.low_stock_alerts",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "replenishment.requests",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.categories",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.customers",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.inventory_balances",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.products",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.restocks",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.sales_order_items",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.sales_orders",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.sales_return_items",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.sales_returns",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.stock_transfers",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.cdc.stores",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.connect-configs",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  },
-  {
-    "name": "retailsync.connect-offsets",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 6
-  },
-  {
-    "name": "retailsync.connect-status",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 3
-  },
-  {
-    "name": "retailsync.python-smoke",
-    "is_internal": false,
-    "replication_factor": 3,
-    "partition_count": 1
-  }
+    {
+        "name":  "__debezium-heartbeat-lcc-573wyv2.retailsync-txn",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "__debezium-heartbeat-lcc-k82nwym.retailsync-ref",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-573wvdz",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-6kn3n02",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-817w797",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-9ko7oj5",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-do595dd",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-gq2n2dn",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-j5232dw",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-pgorodk",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-rrg5g3k",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-v79r9on",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-w7050qm",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-xq0m0gx",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-yo5m5pj",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "dlq-lcc-zmzgz1d",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "inventory.availability",
+        "partitions":  6,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "compact",
+                       "retention.ms":  "-1",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "inventory.low_stock_alerts",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "replenishment.requests",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "compact",
+                       "retention.ms":  "-1",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "2097164",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.categories",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.customers",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.inventory_balances",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.products",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.restocks",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.sales_order_items",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.sales_orders",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.sales_return_items",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.sales_returns",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.stock_transfers",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    },
+    {
+        "name":  "retailsync.cdc.stores",
+        "partitions":  1,
+        "replication_factor":  3,
+        "config":  {
+                       "cleanup.policy":  "delete",
+                       "retention.ms":  "604800000",
+                       "retention.bytes":  "-1",
+                       "max.message.bytes":  "8388608",
+                       "min.insync.replicas":  "2",
+                       "delete.retention.ms":  "86400000"
+                   }
+    }
 ]

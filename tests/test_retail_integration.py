@@ -37,6 +37,10 @@ def test_idempotency_price_snapshot_completion_and_partial_return() -> None:
         completed = api.post(f"/api/orders/{order['order_id']}/complete", headers={"Idempotency-Key": key("complete")})
         assert completed.status_code == 200
         item = completed.json()["items"][0]
+        received = api.post(f"/api/orders/{order['order_id']}/receive", headers={"Idempotency-Key": key("receive")})
+        assert received.status_code == 200
+        assert received.json()["status"] == "DELIVERED"
+        assert received.json()["return_deadline"] is not None
         returned = api.post(f"/api/orders/{order['order_id']}/returns", headers={"Idempotency-Key": key("return")}, json={"items": [{"order_item_id": item["order_item_id"], "quantity": 1, "restockable": True}]})
         assert returned.status_code == 201
         excess = api.post(f"/api/orders/{order['order_id']}/returns", headers={"Idempotency-Key": key("excess")}, json={"items": [{"order_item_id": item["order_item_id"], "quantity": 2, "restockable": True}]})

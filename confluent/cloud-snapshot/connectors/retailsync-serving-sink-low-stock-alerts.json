@@ -1,0 +1,33 @@
+﻿{
+    "name":  "retailsync-serving-sink-low-stock-alerts",
+    "type":  "sink",
+    "status":  "RUNNING",
+    "configs":  {
+                    "insert.mode":  "UPSERT",
+                    "kafka.endpoint":  "SASL_SSL://pkc-312o0.ap-southeast-1.aws.confluent.cloud:9092",
+                    "name":  "retailsync-serving-sink-low-stock-alerts",
+                    "pk.fields":  "alert_id",
+                    "connection.user":  "cdc_confluent_writer",
+                    "delete.enabled":  "true",
+                    "kafka.api.key":  "\u003credacted\u003e",
+                    "pk.mode":  "record_key",
+                    "table.name.format":  "low_stock_alerts",
+                    "tasks.max":  "1",
+                    "topics":  "inventory.low_stock_alerts",
+                    "cloud.environment":  "prod",
+                    "connection.host":  "ep-shy-poetry-bi4ecbs8.c-5.ap-southeast-1.aws.neon.tech",
+                    "connection.password":  "\u003credacted\u003e",
+                    "kafka.api.secret":  "\u003credacted\u003e",
+                    "kafka.auth.mode":  "KAFKA_API_KEY",
+                    "kafka.region":  "ap-southeast-1",
+                    "ssl.mode":  "require",
+                    "auto.evolve":  "false",
+                    "connection.port":  "5432",
+                    "connector.class":  "PostgresSink",
+                    "input.data.format":  "AVRO",
+                    "auto.create":  "false",
+                    "cloud.provider":  "aws",
+                    "db.name":  "neondb",
+                    "input.key.format":  "AVRO"
+                }
+}

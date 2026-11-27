@@ -1,0 +1,18 @@
+﻿{
+    "name":  "Always On Stream Governance Package",
+    "cluster":  "lsrc-38krd2w",
+    "endpoint_url":  "https://psrc-zy38d.ap-southeast-1.aws.confluent.cloud",
+    "private_endpoint_url":  "https://lsrc-38krd2w.ap-southeast-1.aws.private.confluent.cloud",
+    "private_regional_endpoint_urls":  {
+                                           "ap-southeast-1":  "https://lsrc-38krd2w.ap-southeast-1.aws.private.confluent.cloud"
+                                       },
+    "catalog_endpoint_url":  "https://psrc-zy38d.ap-southeast-1.aws.confluent.cloud",
+    "used_schemas":  "32",
+    "available_schemas":  "68",
+    "free_schemas_limit":  100,
+    "global_compatibility":  "BACKWARD",
+    "mode":  "READWRITE",
+    "cloud":  "AWS",
+    "region":  "ap-southeast-1",
+    "package":  "ESSENTIALS"
+}

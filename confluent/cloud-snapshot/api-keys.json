@@ -1,65 +1,37 @@
 ﻿[
-  {
-    "key": "5W4WBIDKJZUY4RFV",
-    "description": "retailsync flink",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "flink-region",
-    "resource": "aws.us-east-1",
-    "created": "2026-11-03T03:44:10Z"
-  },
-  {
-    "key": "CKGDKH3XFDEZAXSS",
-    "description": "retailsync connect (recreated)",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "kafka",
-    "resource": "lkc-j577z02",
-    "created": "2026-11-16T04:32:35Z"
-  },
-  {
-    "key": "EW7WR7GDJD3CRSIH",
-    "description": "",
-    "owner": "sa-j82w31q",
-    "owner_email": "\u003cservice account\u003e",
-    "resource_type": "cloud",
-    "resource": "",
-    "created": "2026-11-17T03:25:47Z"
-  },
-  {
-    "key": "IZIRVGW64ULCMQIB",
-    "description": "retailsync schema registry (rotated 2026-11-04)",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "schema-registry",
-    "resource": "lsrc-57ynxvg",
-    "created": "2026-11-04T13:58:37Z"
-  },
-  {
-    "key": "LCSZ7LVSXGZCVLKL",
-    "description": "retailsync schema registry (recreated)",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "schema-registry",
-    "resource": "lsrc-57ynxvg",
-    "created": "2026-11-16T04:33:38Z"
-  },
-  {
-    "key": "WJRPBLW6SH6I5PNU",
-    "description": "retailsync flink (recreated)",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "flink-region",
-    "resource": "aws.us-east-1",
-    "created": "2026-11-16T04:33:45Z"
-  },
-  {
-    "key": "WNNMAOFVWURWEO7Q",
-    "description": "Prometheus Metrics API scraper",
-    "owner": "u-v1y3xxp",
-    "owner_email": "chau.han.tran.vo@ibm.com",
-    "resource_type": "cloud",
-    "resource": "",
-    "created": "2026-11-17T03:20:18Z"
-  }
+    {
+        "description":  "retailsync schema registry (sg)",
+        "owner_email":  "chau.han.tran.vo@ibm.com",
+        "resource_type":  "schema-registry",
+        "resource":  "lsrc-38krd2w",
+        "created":  "2026-11-26T07:33:38Z"
+    },
+    {
+        "description":  "retailsync kafka (sg)",
+        "owner_email":  "chau.han.tran.vo@ibm.com",
+        "resource_type":  "kafka",
+        "resource":  "lkc-zmzgkq3",
+        "created":  "2026-11-26T07:31:09Z"
+    },
+    {
+        "description":  "",
+        "owner_email":  "\u003cservice account\u003e",
+        "resource_type":  "cloud",
+        "resource":  "",
+        "created":  "2026-11-17T03:25:47Z"
+    },
+    {
+        "description":  "retailsync flink (sg)",
+        "owner_email":  "chau.han.tran.vo@ibm.com",
+        "resource_type":  "flink-region",
+        "resource":  "aws.ap-southeast-1",
+        "created":  "2026-11-26T07:33:41Z"
+    },
+    {
+        "description":  "Prometheus Metrics API scraper",
+        "owner_email":  "chau.han.tran.vo@ibm.com",
+        "resource_type":  "cloud",
+        "resource":  "",
+        "created":  "2026-11-17T03:20:18Z"
+    }
 ]

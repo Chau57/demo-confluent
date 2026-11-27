@@ -36,22 +36,6 @@ def test_low_stock_alerts_sql_logic() -> None:
     assert "new_status" in sql
 
 
-def test_customer_loyalty_sql_logic() -> None:
-    sql = source("confluent/flink/03_customer_loyalty.sql")
-    assert "retailsync.cdc.sales_orders" in sql
-    assert "retailsync.cdc.sales_returns" in sql
-    assert "customer.loyalty_scores" in sql
-    assert "WHERE o.status = 'COMPLETED'" in sql
-    assert "10000.0" in sql
-    assert "FLOOR" in sql
-    assert "GOLD" in sql
-    assert "1500" in sql
-    assert "SILVER" in sql
-    assert "500" in sql
-    assert "BRONZE" in sql
-    assert "PRIMARY KEY (customer_id)" in sql
-
-
 def test_replenishment_requests_sql_logic() -> None:
     for path in ("confluent/flink/04_replenishment_requests.sql", "confluent/flink-cloud/04_replenishment_requests.sql"):
         sql = source(path)
@@ -75,12 +59,6 @@ def test_serving_sink_connector_configs() -> None:
     assert avail_cfg["insert.mode"] == "upsert"
     assert avail_cfg["pk.fields"] == "store_id,product_id"
 
-    loyalty_cfg = json.loads(source("confluent/connectors/serving-sink-customer-loyalty.json"))["config"]
-    assert loyalty_cfg["topics"] == "customer.loyalty_scores"
-    assert loyalty_cfg["table.name.format"] == "customer_loyalty_accounts"
-    assert loyalty_cfg["insert.mode"] == "upsert"
-    assert loyalty_cfg["pk.fields"] == "customer_id"
-
     alerts_cfg = json.loads(source("confluent/connectors/serving-sink-low-stock-alerts.json"))["config"]
     assert alerts_cfg["topics"] == "inventory.low_stock_alerts"
     assert alerts_cfg["table.name.format"] == "low_stock_alerts"
@@ -89,18 +67,15 @@ def test_serving_sink_connector_configs() -> None:
 
 def test_serving_schema_and_models() -> None:
     schema_sql = source("db/migrations/004_serving_schema.sql")
-    for tbl in ("inventory_availability", "customer_loyalty_accounts", "low_stock_alerts", "loyalty_order_points"):
+    for tbl in ("inventory_availability", "low_stock_alerts"):
         assert f"CREATE TABLE IF NOT EXISTS {tbl}" in schema_sql
 
     models_py = source("backend/models.py")
     assert "class InventoryAvailability" in models_py
-    assert "class CustomerLoyaltyAccount" in models_py
     assert "class LowStockAlert" in models_py
-    assert "class LoyaltyOrderPoints" in models_py
 
     serving_py = source("backend/routers/serving.py")
     assert "/inventory/availability" in serving_py
-    assert "/customers/{customer_id}/loyalty" in serving_py
     assert "/inventory/alerts" in serving_py
 
 
@@ -110,7 +85,7 @@ def test_flink_lifecycle_and_deployment_scripts() -> None:
     lifecycle_sh = source("confluent/scripts/flink_lifecycle.sh")
 
     for file in (
-        "01_inventory_availability.sql", "02_low_stock_alerts.sql", "03_customer_loyalty.sql",
+        "01_inventory_availability.sql", "02_low_stock_alerts.sql",
         "04_replenishment_requests.sql",
     ):
         assert file in deploy_sh

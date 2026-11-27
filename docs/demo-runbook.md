@@ -36,7 +36,7 @@ Each cycle goes through the real FastAPI write path. Every node gets traffic:
 | Action in the script | Source table | Lights up in lineage |
 |---|---|---|
 | Sale (create + complete) | `sales_orders`, `sales_order_items`, `inventory_balances` | `debezium-transactions`, CDC topics, all 4 Flink statements, serving topics, sinks |
-| Return (every 2nd cycle) | `sales_returns`, `sales_return_items` | `customer.loyalty_scores` re-score |
+| Return (every 2nd cycle) | `sales_returns`, `sales_return_items` | returns only |
 | Restock (every 3rd) | `restocks`, `inventory_balances` | `inventory.availability`, alerts |
 | Transfer DC to store (every 5th) | `stock_transfers`, `inventory_balances` | `stock_transfers` branch, `replenishment.requests` retraction |
 | Reference touch (cycle 1, then every 4th) | `categories`, `products`, `stores`, `customers` | `debezium-reference` branch |
@@ -56,7 +56,7 @@ Notes:
 |---|---|---|
 | 1 | Admin demo page | <http://localhost:8000/admin> |
 | 2 | `data-lineage.md` rendered (Pipeline overview) | in your editor or GitHub preview |
-| 3 | Stream Lineage | Cloud Console, environment `env-rgnp6k`, cluster `lkc-j577z02`, **Stream Lineage** |
+| 3 | Stream Lineage | Cloud Console, environment `env-rgnp6k`, cluster `lkc-816599m`, **Stream Lineage** |
 | 4 | Grafana, "RetailSync - Confluent pipeline" | <http://localhost:3000> (see [`observability.md`](observability.md)) |
 
 In Stream Lineage, set the time window to the shortest range that still shows the nodes, and

@@ -1,6 +1,0 @@
-﻿{
-    "subject":  "inventory.transactions-value",
-    "version":  1,
-    "id":  100002,
-    "schema":  "{\"type\":\"record\",\"name\":\"inventory_transactions_value\",\"namespace\":\"org.apache.flink.avro.generated.record\",\"fields\":[{\"name\":\"quantity\",\"type\":[\"null\",\"long\"],\"default\":null},{\"name\":\"transaction_type\",\"type\":[\"null\",\"string\"],\"default\":null}]}"
-}

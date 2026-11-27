@@ -8,9 +8,9 @@
   so each branch of the pipeline carries records:
 
     sale (create + complete order) -> inventory_balances, sales_orders, sales_order_items,
-                                      customer.loyalty_scores, inventory.availability,
+                                      inventory.availability,
                                       inventory.low_stock_alerts, replenishment.requests
-    return                         -> sales_returns, sales_return_items, loyalty re-score
+    return                         -> sales_returns, sales_return_items
     restock                        -> restocks, inventory_balances
     transfer (request/ship/receive)-> stock_transfers, inventory_balances
     reference touch (optional)     -> categories, products, stores, customers
@@ -122,7 +122,7 @@ while ($Loop -or $cycle -lt $Cycles) {
         Write-Step "sale: $qty x $($product.sku) -> order $($script:order.order_id)"
     }
 
-    # Return one unit every second cycle: loyalty re-score and sales_returns CDC.
+    # Return one unit every second cycle: sales_returns CDC.
     if ($cycle % 2 -eq 0 -and $script:done) {
         Invoke-Safe 'return' {
             $item = $script:done.items[0]

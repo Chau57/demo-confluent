@@ -7,33 +7,34 @@ The source-of-truth CDC topic and replica contracts are documented in
 ## Context and runtime
 
 RetailSync is a modular retail application backed by PostgreSQL and an asynchronous data
-platform. The MVP baseline is local, self-managed Confluent Platform 7.6.1 plus Apache Flink
-1.18. This choice reuses the repository's working Docker assets, requires no paid provisioning,
-and allows Kafka Connect to reach PostgreSQL directly.
+platform. There are two profiles:
 
-Confluent Cloud is not the default profile. It is an explicit, opt-in profile described in
-[`docs/confluent-cloud-setup.md`](confluent-cloud-setup.md): self-managed Connect runs locally
-against the Cloud cluster and Schema Registry, and the Flink jobs run in Confluent Cloud for
-Apache Flink so that Stream Lineage can link them. Cloud Flink uses a different SQL dialect, so
-its jobs live in `confluent/flink-cloud/` next to the local Apache Flink 1.18 jobs in
-`confluent/flink/`. The two are not interchangeable files. The local lifecycle scripts still
-never call Confluent Cloud APIs; only `confluent/scripts/deploy_flink_cloud.py` does, and only
-when run explicitly. The Cloud profile needs paid resources, credentials, and network
-reachability.
+- **Reference profile: Neon + Confluent Cloud.** Two Neon Postgres projects (source and
+  target), fully managed Debezium and JDBC sink connectors, and Confluent Cloud for Apache
+  Flink. It is the profile that is verified end to end and the one the specs describe. Follow
+  [`specs/006-neon-confluent-cloud-runbook.md`](../specs/006-neon-confluent-cloud-runbook.md)
+  and [`docs/confluent-cloud-setup.md`](confluent-cloud-setup.md). Managed connectors are
+  deployed by `confluent/scripts/deploy_managed_connectors.py` and Flink statements by
+  `confluent/scripts/deploy_flink_cloud.py`. It needs paid resources and credentials.
+- **Optional local profile.** Self-managed Confluent Platform 7.6.1 plus Apache Flink 1.18 in
+  Docker. It needs no paid provisioning and lets Connect reach a local PostgreSQL directly. The
+  lifecycle scripts under `infrastructure/scripts/` manage only this profile and never call
+  Confluent Cloud APIs.
+
+Cloud Flink uses a different SQL dialect than local Flink, so the jobs live in
+`confluent/flink-cloud/` and `confluent/flink/`. The two are not interchangeable files.
 
 ```mermaid
 flowchart LR
-    UI[React + TypeScript] -->|REST| API[FastAPI]
+    UI[Static HTML/JS] -->|REST| API[FastAPI]
     API -->|ACID transactions| SRC[(PostgreSQL source)]
     SRC -->|WAL / pgoutput| DBZ[Debezium]
     DBZ --> K[(Kafka + Schema Registry)]
     K -->|CDC state| JS[JDBC Sink]
     JS --> REP[(PostgreSQL replica)]
     K --> FI[Flink inventory]
-    K --> FL[Flink loyalty]
     K --> FR[Flink replenishment]
     FI --> DK[(Derived Kafka topics)]
-    FL --> DK
     FR --> RQ[(replenishment.requests)]
     DK --> SW[Idempotent serving sink]
     SW --> SERV[(PostgreSQL serving)]
@@ -52,7 +53,6 @@ flowchart LR
 | Stores and distribution centers (`stores.node_type`), stock transfers | FastAPI transaction | Strong/ACID | Yes, explicit allowlist |
 | Replica tables | JDBC Sink | Eventual | No |
 | Inventory availability and alerts | Flink, via serving sink | Eventual | No |
-| Loyalty totals, tiers, and point history | Flink, via serving sink | Eventual | No |
 | Replenishment requests (`replenishment.requests`) | Flink, Kafka topic only | Eventual | No |
 
 FastAPI validates stock only against the source database. Checkout, restock, and return lock
@@ -66,7 +66,7 @@ sinks. No implementation assumes CDC is append-only or globally ordered across t
 ## Application boundaries
 
 - The frontend talks only to FastAPI.
-- FastAPI owns operational writes and source reads; it does not compute loyalty or derived
+- FastAPI owns operational writes and source reads; it does not compute derived
   inventory status.
 - FastAPI routers are transport adapters. Transaction boundaries, row locks, idempotency, and
   inventory state transitions live in backend/app/services.
@@ -77,7 +77,7 @@ sinks. No implementation assumes CDC is append-only or globally ordered across t
 - Python Kafka utilities use Confluent's `confluent-kafka` client. They follow explicit
   delivery confirmation, consumer groups, bounded polling, and deterministic cleanup.
 - JDBC Sink replicates source tables independently of Flink.
-- Flink computes inventory, loyalty and replenishment outcomes from CDC/upsert state.
+- Flink computes inventory and replenishment outcomes from CDC/upsert state.
 - The serving sink materializes Flink outputs without reimplementing analytical rules.
 - Replica and serving databases have no CDC publication, preventing feedback loops.
 
@@ -130,9 +130,8 @@ flowchart LR
 | Kafka command bus in the HTTP write path | Retire in SPEC-002 |
 | App-published `inventory.events` and opening-balance aggregation | Replace with CDC changelog input |
 | Transfer operation between stores | Retired. Replaced by DC-to-store `stock_transfers` (see above); there is no store-to-store transfer |
-| ksqlDB movement-based streams and comparison/transform dashboards | Retired |
-| ksqlDB sales analytics (`confluent/ksql/01_retail_streams.sql`) | Optional local profile; reads `retailsync.cdc.*` and writes `ksql.*` topics only |
-| Vanilla static business UI | Replace with React + TypeScript + Tailwind |
+| ksqlDB (movement-based streams, sales analytics) and comparison/transform dashboards | Removed |
+| Vanilla static business UI | Keep: one demo UI on port 8000 (`/admin`, `/customer`), no Node build |
 | Raw SQL initialization | Migrate to Alembic before domain expansion |
 
 ## Runtime compatibility constraints
@@ -161,12 +160,9 @@ two existing root Compose files. Lifecycle scripts use only that model:
 The scripts never invoke Terraform, Confluent Cloud APIs, or delete resources outside this
 Compose project.
 
-## Dependency-aware delivery plan
+## Specs
 
-1. Foundation: lock runtime, lifecycle, configuration, ownership, and compatibility tests.
-2. Retail core: add Alembic/domain schema and synchronous transactional APIs, then the React UI.
-3. CDC replication: finalize topic contracts and prove snapshots, updates, deletes, and recovery.
-4. Flink processing: implement changelog-based inventory, then order-level loyalty and serving.
-5. Integration: automate four business scenarios, failure/recovery cases, measurements, and demo.
-
-This order avoids building stream processing on unstable tables or undocumented CDC shapes.
+Build order, each with its own spec in [`specs/`](../specs/README.md): 001 foundation, 002 retail
+core, 003 CDC replication, 004 Flink processing, 005 integration validation, 006 Neon +
+Confluent Cloud runbook. This order avoids building stream processing on unstable tables or
+undocumented CDC shapes.

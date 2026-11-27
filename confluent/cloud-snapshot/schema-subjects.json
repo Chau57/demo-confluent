@@ -1,0 +1,98 @@
+﻿[
+    {
+        "subject":  "__debezium-heartbeat-lcc-573wyv2.retailsync-txn-key"
+    },
+    {
+        "subject":  "__debezium-heartbeat-lcc-573wyv2.retailsync-txn-value"
+    },
+    {
+        "subject":  "__debezium-heartbeat-lcc-k82nwym.retailsync-ref-key"
+    },
+    {
+        "subject":  "__debezium-heartbeat-lcc-k82nwym.retailsync-ref-value"
+    },
+    {
+        "subject":  "inventory.availability-key"
+    },
+    {
+        "subject":  "inventory.availability-value"
+    },
+    {
+        "subject":  "inventory.low_stock_alerts-key"
+    },
+    {
+        "subject":  "inventory.low_stock_alerts-value"
+    },
+    {
+        "subject":  "replenishment.requests-key"
+    },
+    {
+        "subject":  "replenishment.requests-value"
+    },
+    {
+        "subject":  "retailsync.cdc.categories-key"
+    },
+    {
+        "subject":  "retailsync.cdc.categories-value"
+    },
+    {
+        "subject":  "retailsync.cdc.customers-key"
+    },
+    {
+        "subject":  "retailsync.cdc.customers-value"
+    },
+    {
+        "subject":  "retailsync.cdc.inventory_balances-key"
+    },
+    {
+        "subject":  "retailsync.cdc.inventory_balances-value"
+    },
+    {
+        "subject":  "retailsync.cdc.products-key"
+    },
+    {
+        "subject":  "retailsync.cdc.products-value"
+    },
+    {
+        "subject":  "retailsync.cdc.restocks-key"
+    },
+    {
+        "subject":  "retailsync.cdc.restocks-value"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_order_items-key"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_order_items-value"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_orders-key"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_orders-value"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_return_items-key"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_return_items-value"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_returns-key"
+    },
+    {
+        "subject":  "retailsync.cdc.sales_returns-value"
+    },
+    {
+        "subject":  "retailsync.cdc.stock_transfers-key"
+    },
+    {
+        "subject":  "retailsync.cdc.stock_transfers-value"
+    },
+    {
+        "subject":  "retailsync.cdc.stores-key"
+    },
+    {
+        "subject":  "retailsync.cdc.stores-value"
+    }
+]

@@ -86,23 +86,10 @@ files=(
   jdbc-sink-restocks.json
   jdbc-sink-stock-transfers.json
   serving-sink-inventory-availability.json
-  serving-sink-customer-loyalty.json
   serving-sink-low-stock-alerts.json
 )
 for file in "${files[@]}"; do
   register_connector "${CONNECTORS_DIR}/${file}"
-done
-
-obsolete=(
-  retailsync-debezium-source retail-debezium-source retail-jdbc-sink-products retail-jdbc-sink-stores
-  retail-jdbc-sink-balances retail-jdbc-sink-movements retailsync-jdbc-sink-inventory-movements
-  retail-route-sink-customers retail-route-sink-sales
-  retail-route-sink-shipments retail-route-sink-sensors retail-transform-sink-inventory
-  retail-transform-sink-customers retail-transform-sink-sales
-  retail-transform-sink-shipments retail-transform-sink-sensors
-)
-for name in "${obsolete[@]}"; do
-  curl -fsS -X DELETE "${CONNECT_URL}/connectors/${name}" >/dev/null 2>&1 || true
 done
 
 echo "RetailSync CDC connectors deployed."

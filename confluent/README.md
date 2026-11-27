@@ -1,12 +1,21 @@
 # RetailSync CDC replication
 
 This directory implements SPEC-003: PostgreSQL `pgoutput` → Debezium → governed Avro
-topics → JDBC upsert replica. It does not use Flink.
+topics → JDBC upsert replica. It does not use Flink for replication. It also holds the
+Flink SQL (`flink-cloud/`, `flink/`) for SPEC-004.
+
+The reference profile is **Neon + Confluent Cloud with fully managed connectors**. Follow
+[`specs/006-neon-confluent-cloud-runbook.md`](../specs/006-neon-confluent-cloud-runbook.md):
+
+- `connectors/*.json` + `scripts/deploy_managed_connectors.py` (managed Debezium and JDBC sinks)
+- `flink-cloud/*.sql` + `scripts/deploy_flink_cloud.py` (Cloud Flink, via `scripts/flink_client.py`)
+- `scripts/register_schemas.py` (Schema Registry)
 
 The definitive topic, key, envelope, snapshot, delete, partition, cleanup, and compatibility
-contracts are in [`docs/cdc-contracts.md`](../docs/cdc-contracts.md).
+contracts are in [`docs/cdc-contracts.md`](../docs/cdc-contracts.md). The sections below
+describe the optional local self-managed profile.
 
-## Local workflow
+## Local workflow (optional profile)
 
 1. Copy `.env.example` to `.env` and set `DEBEZIUM_PASS` and
    `CDC_CONFLUENT_WRITER_PASS`.

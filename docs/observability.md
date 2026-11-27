@@ -64,7 +64,7 @@ RetailSync - Confluent pipeline**.
 - Cloud metrics are not retained by the API beyond 7 days; Prometheus retention here is 7 days.
 - The Metrics API key and secret are passed to Prometheus as Docker secrets (files), not
   placed in the Prometheus config.
-- Local Kafka/Schema Registry/ksqlDB/Flink JMX is not wired up. The project runs against
+- Local Kafka/Schema Registry/Flink JMX is not wired up. The project runs against
   Confluent Cloud, where broker metrics come from the Metrics API.
 - If `confluent-cloud` shows as down under **Status > Targets** in Prometheus, check the key
   has the MetricsViewer role.

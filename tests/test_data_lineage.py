@@ -29,17 +29,7 @@ def test_source_table_to_endpoint_trace_is_per_table_not_all_to_all() -> None:
         ("inventory_balances", "GET /api/inventory/alerts"),
         ("products", "GET /api/inventory/availability"),
         ("products", "GET /api/inventory/alerts"),
-        ("sales_orders", "GET /api/customers/{customer_id}/loyalty"),
-        ("sales_returns", "GET /api/customers/{customer_id}/loyalty"),
     }
-
-
-def test_flink_jobs_resolve_views_to_their_cdc_topics() -> None:
-    expected = {"retailsync.cdc.sales_orders", "retailsync.cdc.sales_returns"}
-    for profile, job in (("local", "Flink 03_customer_loyalty"),
-                         ("cloud", "Flink Cloud retailsync-customer-loyalty")):
-        g = lineage.build(profile=profile)
-        assert {s.name for s, d, _ in g.edges if d.name == job} == expected, profile
 
 
 def test_cloud_and_local_profiles_have_the_same_topic_flow() -> None:
@@ -56,7 +46,7 @@ def test_cloud_and_local_profiles_have_the_same_topic_flow() -> None:
         return {(i, o) for k in jobs for i in into[k] for o in out[k]}
 
     assert topic_flow("cloud") == topic_flow("local")
-    assert len(topic_flow("cloud")) == 9
+    assert len(topic_flow("cloud")) == 7
 
 
 def test_lineage_has_no_dangling_topics() -> None:

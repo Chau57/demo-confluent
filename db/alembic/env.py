@@ -1,3 +1,4 @@
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -7,7 +8,10 @@ from config import settings
 from models import Base
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.source_db_url.replace("+asyncpg", ""))
+config.set_main_option(
+    "sqlalchemy.url",
+    (os.environ.get("ALEMBIC_DATABASE_URL") or settings.source_db_url).replace("+asyncpg", ""),
+)
 if config.config_file_name:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata

@@ -16,7 +16,7 @@ integer VND (`NUMERIC(14,0)`); timestamps are UTC.
 | `inventory_balances` | PK `(store_id, product_id)`, non-negative `quantity`, `version`, `updated_at` |
 | `restocks` | `restock_id`, unique idempotency relation, store/product, positive quantity (stock received) |
 | `stock_transfers` | `transfer_id`, `from_node_id` (DC) to `to_node_id` (store), product, positive quantity, `REQUESTED|SHIPPED|RECEIVED|CANCELLED`, `version`, unique idempotency key. A partial unique index allows one open (`REQUESTED` or `SHIPPED`) transfer per destination and product |
-| `sales_orders` | `order_id`, customer/store, `PENDING|COMPLETED|CANCELLED`, total snapshot, idempotency key, timestamps |
+| `sales_orders` | `order_id`, customer/store, `PENDING|SHIPPING|DELIVERED|COMPLETED|RETURNED|CANCELLED`, total snapshot, idempotency key, timestamps. `DELIVERED` becomes `COMPLETED` after the 3-day return window |
 | `sales_order_items` | `order_item_id`, order/product, positive quantity, unit-price snapshot, line total |
 | `sales_returns` | `return_id`, original order, idempotency key, refund total, timestamps |
 | `sales_return_items` | `return_item_id`, return/order item, positive quantity, refund amount, `restockable` |
@@ -40,9 +40,6 @@ Serving tables are written only from derived Kafka output:
 
 - `inventory_availability`: key `(store_id, product_id)`, quantity, status, source version, `as_of`.
 - `low_stock_alerts`: deterministic transition ID, old/new status, quantity, event time.
-- `customer_loyalty_accounts`: key `customer_id`, total points, tier, `as_of`.
-- `loyalty_order_points`: key `order_id`, customer, net eligible VND, current contribution.
-- `loyalty_point_history`: deterministic contribution-version ID and signed adjustment.
 
 `replenishment.requests` is a Kafka topic, not a serving table. Its key is
 `(to_store_id, product_id)` and its value holds `source_dc_id`, `store_quantity`,

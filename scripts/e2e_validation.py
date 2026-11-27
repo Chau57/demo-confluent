@@ -41,23 +41,11 @@ CDC_BALANCES_TOPIC = "retailsync.cdc.inventory_balances"
 CDC_ORDERS_TOPIC = "retailsync.cdc.sales_orders"
 AVAILABILITY_TOPIC = "inventory.availability"
 ALERTS_TOPIC = "inventory.low_stock_alerts"
-LOYALTY_TOPIC = "customer.loyalty_scores"
 DEBEZIUM_CONNECTOR = "retailsync-debezium-transactions"  # carries inventory_balances and the sales tables
 SERVING_AVAILABILITY_CONNECTOR = "retailsync-serving-sink-inventory-availability"
 
 
 # ── pure helpers (unit-tested offline) ───────────────────────────────────────
-
-def points_for(net_vnd: int) -> int:
-    """Loyalty points for one order: floor(net eligible VND / 10000), never negative."""
-    return max(int(net_vnd), 0) // 10000
-
-
-def tier_for(points: int) -> str:
-    if points >= 1500:
-        return "GOLD"
-    return "SILVER" if points >= 500 else "BRONZE"
-
 
 def parse_ts(value: str) -> float:
     parsed = datetime.fromisoformat(value)
@@ -321,13 +309,6 @@ class Ctx:
         expect(status == 200, f"GET /inventory/availability -> {status}")
         return {r["product_id"]: r for r in rows}
 
-    def loyalty(self, cid: str) -> dict | None:
-        status, row = self.get(f"/customers/{cid}/loyalty")
-        if status == 404:
-            return None
-        expect(status == 200, f"GET loyalty -> {status}")
-        return row
-
     def alerts(self, sid: str, pid: str) -> list[dict]:
         status, rows = self.get(f"/inventory/alerts?store_id={sid}&product_id={pid}&limit=200")
         expect(status == 200, f"GET /inventory/alerts -> {status}")
@@ -399,20 +380,9 @@ class Ctx:
         }
         return scn.observed[label]
 
-    def await_loyalty(self, scn: Scenario, label: str, cid: str, points: int, commit_ts: float) -> None:
-        seen = wait_for({
-            "serving": lambda: (self.loyalty(cid) or {}).get("total_points") == points
-            and self.loyalty(cid)["tier"] == tier_for(points),
-        }, scn.timeout_s, self.cfg.poll)
-        scn.check(f"{label}.loyalty_visible", seen["serving"] is not None,
-                  {"expected": {"total_points": points, "tier": tier_for(points)}, "actual": self.loyalty(cid)})
-        flink_ts = self.kafka_ts(scn, label, LOYALTY_TOPIC,
-                                 lambda k, v: json_has(v, customer_id=cid, total_points=points), commit_ts)
-        scn.observed[label] = {"source_commit": commit_ts, "flink_output": flink_ts, "serving_visible": seen["serving"]}
-        scn.metrics[label] = {
-            "end_to_end_visibility_ms": elapsed_ms(commit_ts, seen["serving"]),
-            "commit_to_flink_output_ms": elapsed_ms(commit_ts, flink_ts),
-        }
+
+
+
 
     def serving_consistency(self, sid: str) -> dict[str, int]:
         source = {str(r[0]): (r[1], r[2]) for r in query(
@@ -511,48 +481,22 @@ def scenario_low_stock_transition(ctx: Ctx, scn: Scenario) -> None:
                             "commit_to_flink_output_ms": elapsed_ms(commit_ts, alert_ts)}
 
 
-def scenario_loyalty_award(ctx: Ctx, scn: Scenario) -> None:
-    store, product, customer = ctx.store(), ctx.product("RS-0004"), ctx.customer(1)
-    base = (ctx.loyalty(customer["customer_id"]) or {}).get("total_points", 0)
-    qty = 2
-    scn.inputs = {"store": store["code"], "sku": product["sku"], "customer": customer["email"],
-                  "quantity": qty, "baseline_points": base}
-    total = int(float(product["unit_price_vnd"])) * qty
-    expected_points = base + points_for(total)
-    scn.expected = {"order_total_vnd": total, "points_awarded": points_for(total),
-                    "total_points": expected_points, "tier": tier_for(expected_points)}
-    order, done, commit_ts = ctx.sell(scn, store, product, qty, customer)
-    scn.inputs["order_id"] = order["order_id"]
-    scn.check("source.order_total", int(float(done["total_vnd"])) == total, done["total_vnd"])
-    replica = wait_for({"order": lambda: query(ctx.cfg.target_url, "select status from sales_orders where order_id=%s",
-                                               (order["order_id"],)) == [("COMPLETED",)]},
-                       scn.timeout_s, ctx.cfg.poll)
-    scn.check("replica.order_completed", replica["order"] is not None)
-    ctx.await_loyalty(scn, "loyalty", customer["customer_id"], expected_points, commit_ts)
-    scn.observed["loyalty"]["replica_visible"] = replica["order"]
-    scn.metrics["loyalty"]["replica_convergence_ms"] = elapsed_ms(commit_ts, replica["order"])
-
 
 def scenario_partial_return(ctx: Ctx, scn: Scenario) -> None:
     store, product, customer = ctx.store(), ctx.product("RS-0005"), ctx.customer(2)
-    sid, pid, cid = store["store_id"], product["product_id"], customer["customer_id"]
-    base = (ctx.loyalty(cid) or {}).get("total_points", 0)
+    sid, pid = store["store_id"], product["product_id"]
     before = ctx.balance(sid, pid)
     price, sold, returned = int(float(product["unit_price_vnd"])), 3, 1
     after_sale = (before["quantity"] - sold, before["version"] + 1)
     after_return = (after_sale[0] + returned, after_sale[1] + 1)
-    sale_points = base + points_for(price * sold)
-    final_points = base + points_for(price * (sold - returned))
     scn.inputs = {"store": store["code"], "sku": product["sku"], "customer": customer["email"],
-                  "sold": sold, "returned": returned, "baseline_points": base}
-    scn.expected = {"after_sale": {"quantity": after_sale[0], "version": after_sale[1], "points": sale_points},
-                    "after_return": {"quantity": after_return[0], "version": after_return[1],
-                                     "points": final_points, "tier": tier_for(final_points)},
+                  "sold": sold, "returned": returned}
+    scn.expected = {"after_sale": {"quantity": after_sale[0], "version": after_sale[1]},
+                    "after_return": {"quantity": after_return[0], "version": after_return[1]},
                     "over_return": {"status": 422, "code": "RETURN_EXCEEDS_PURCHASED"}}
     order, done, sale_ts = ctx.sell(scn, store, product, sold, customer)
     scn.inputs["order_id"] = order["order_id"]
     ctx.await_inventory(scn, "sale", sid, pid, *after_sale, sale_ts, "IN_STOCK")
-    ctx.await_loyalty(scn, "loyalty_after_sale", cid, sale_points, sale_ts)
 
     item = done["items"][0]
     status, over = ctx.post(f"/orders/{order['order_id']}/returns", {"items": [{
@@ -572,7 +516,6 @@ def scenario_partial_return(ctx: Ctx, scn: Scenario) -> None:
     status, refreshed = ctx.get(f"/orders/{order['order_id']}")
     scn.check("api.order_shows_return", status == 200 and refreshed["items"][0]["returned_quantity"] == returned)
     ctx.await_inventory(scn, "return", sid, pid, *after_return, return_ts, "IN_STOCK")
-    ctx.await_loyalty(scn, "loyalty_after_return", cid, final_points, return_ts)
     replica = query(ctx.cfg.target_url, "select count(*) from sales_return_items where return_id=%s", (ret["return_id"],))
     scn.check("replica.return_items", replica == [(1,)], replica)
 
@@ -715,7 +658,6 @@ def scenario_flink_recovery(ctx: Ctx, scn: Scenario) -> None:
 SCENARIOS: dict[str, Callable[..., None]] = {
     "completed_sale": scenario_completed_sale,
     "low_stock_transition": scenario_low_stock_transition,
-    "loyalty_award": scenario_loyalty_award,
     "partial_return": scenario_partial_return,
     "concurrent_sale": scenario_concurrent_sale,
     "duplicate_events": scenario_duplicate_events,
@@ -723,7 +665,7 @@ SCENARIOS: dict[str, Callable[..., None]] = {
     "connector_restart": scenario_connector_restart,
     "flink_recovery": scenario_flink_recovery,
 }
-DEFAULT_SCENARIOS = ["completed_sale", "low_stock_transition", "loyalty_award", "partial_return"]
+DEFAULT_SCENARIOS = ["completed_sale", "low_stock_transition", "partial_return"]
 DISRUPTIVE = {"connector_restart", "flink_recovery"}
 
 

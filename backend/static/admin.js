@@ -22,14 +22,19 @@ const ROW_PAGE = 100;
 const ALERT_EVERY_N_TICKS = 2;
 
 const state = {
+  adminPage: "orders",
+  orderRecords: [],
   stores: [],
   products: new Map(),      // product_id -> product (price, threshold)
+  customers: [],
+  categories: [],
+  managementEntity: "customers",
+  editingId: null,
   store: localStorage.getItem(STORE_KEY) || "",
   comparison: null,         // latest response for the selected store
   op: "sell",
   orders: [],               // orders created on this page: {order_id, store_id, items[]}
   trackers: [],             // tracked operations, newest first
-  history: [],
   touched: new Set(),       // product ids changed on this page
   visibleRows: ROW_PAGE,
   busy: false,
@@ -130,11 +135,15 @@ async function refreshSelected() {
 
 async function loadAlerts() {
   const list = $("alerts");
+  const emptyState = (title, detail, unavailable = false) => el("li", { class: `alert-empty${unavailable ? " unavailable" : ""}` },
+    el("span", { class: "alert-empty-icon", "aria-hidden": "true", text: unavailable ? "!" : "✓" }),
+    el("span", {}, el("strong", { text: title }), el("small", { text: detail })),
+  );
   try {
     const alerts = await api(`/inventory/alerts?store_id=${encodeURIComponent(state.store)}&limit=10`);
     list.replaceChildren();
     if (!alerts.length) {
-      list.append(el("li", { class: "empty", text: "No alerts yet. Sell a product down to its threshold to trigger one." }));
+      list.append(emptyState("Inventory looks healthy", "No low-stock events for this store. Sell a product down to its threshold to generate one."));
       return;
     }
     for (const a of alerts) {
@@ -143,7 +152,7 @@ async function loadAlerts() {
       const isLow = a.new_status === "LOW_STOCK";
       const isRecovered = a.new_status === "IN_STOCK";
       const cls = isOut ? "alert-card out" : isLow ? "alert-card low" : "alert-card recovered";
-      const icon = isOut ? "🚨" : isLow ? "⚠️" : "✅";
+      const icon = isOut ? "!" : isLow ? "↓" : "✓";
       const badgeCls = isOut ? "badge-out" : isLow ? "badge-low" : "badge-recovered";
       const was = a.old_status ? ` (from ${a.old_status})` : "";
 
@@ -160,7 +169,251 @@ async function loadAlerts() {
       ));
     }
   } catch (error) {
-    list.replaceChildren(el("li", { class: "empty", text: "Alerts unavailable (serving database not reachable)." }));
+    list.replaceChildren(emptyState("Alerts unavailable", "The serving database could not be reached. The source workflow is still available.", true));
+  }
+}
+
+/* ───────────────────────── admin pages + order tracking ───────────────────────── */
+
+function setAdminPage(page, updateHash = true) {
+  if (!['orders', 'master', 'flow'].includes(page)) page = 'orders';
+  state.adminPage = page;
+  document.querySelectorAll('[data-admin-page]').forEach((panel) => {
+    panel.hidden = panel.dataset.adminPage !== page;
+  });
+  document.querySelectorAll('[data-admin-tab]').forEach((tab) => {
+    const active = tab.dataset.adminTab === page;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  });
+  if (updateHash) history.replaceState(null, '', `#${page}`);
+  if (page === 'orders' && !state.orderRecords.length && state.stores.length) loadOrders();
+}
+
+function orderPartyName(order, entity) {
+  if (entity === 'store') {
+    const store = state.stores.find((row) => row.store_id === order.store_id);
+    return store ? `${store.code} · ${store.name}` : shortId(order.store_id);
+  }
+  if (!order.customer_id) return 'Guest checkout';
+  const customer = state.customers.find((row) => row.customer_id === order.customer_id);
+  return customer?.name || shortId(order.customer_id);
+}
+
+function renderOrders() {
+  const all = state.orderRecords;
+  const completed = all.filter((order) => order.status === 'COMPLETED');
+  const pending = all.filter((order) => order.status === 'PENDING');
+  $("orders-total").textContent = num.format(all.length);
+  $("orders-completed").textContent = num.format(completed.length);
+  $("orders-pending").textContent = num.format(pending.length);
+  $("orders-revenue").textContent = vnd.format(completed.reduce((sum, order) => sum + Number(order.total_vnd), 0));
+
+  const query = $("orders-search").value.trim().toLowerCase();
+  const status = $("orders-status").value;
+  const filtered = all.filter((order) => {
+    if (status !== 'ALL' && order.status !== status) return false;
+    const haystack = `${order.order_id} ${orderPartyName(order, 'store')} ${orderPartyName(order, 'customer')} ${order.items.map((item) => `${item.sku} ${item.name}`).join(' ')}`.toLowerCase();
+    return !query || haystack.includes(query);
+  });
+  const body = $("orders-body");
+  body.replaceChildren();
+  if (!filtered.length) {
+    body.append(el('tr', {}, el('td', { colspan: '7', class: 'empty', text: all.length ? 'No orders match these filters.' : 'No orders yet.' })));
+    return;
+  }
+  for (const order of filtered) {
+    const itemText = order.items.map((item) => `${item.quantity}× ${item.sku}`).join(', ');
+    const statusClass = order.status === 'COMPLETED' ? 'ok' : order.status === 'CANCELLED' ? 'na' : 'wait';
+    body.append(el('tr', {},
+      el('td', {}, el('strong', { text: shortId(order.order_id) }), el('small', { class: 'order-id', text: order.order_id })),
+      el('td', { text: new Date(order.created_at).toLocaleString() }),
+      el('td', { text: orderPartyName(order, 'store') }),
+      el('td', { text: orderPartyName(order, 'customer') }),
+      el('td', { title: order.items.map((item) => `${item.name} × ${item.quantity}`).join('\n'), text: itemText || '—' }),
+      el('td', { class: 'num', text: vnd.format(order.total_vnd) }),
+      el('td', {}, el('span', { class: `badge ${statusClass}`, text: order.status })),
+    ));
+  }
+}
+
+async function loadOrders() {
+  const button = $("orders-refresh");
+  button.disabled = true;
+  $("orders-updated").textContent = 'Loading…';
+  try {
+    state.orderRecords = await api('/orders?limit=200');
+    renderOrders();
+    $("orders-updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  } catch (error) {
+    $("orders-updated").textContent = `Orders unavailable: ${error.message}`;
+    $("orders-body").replaceChildren(el('tr', {}, el('td', { colspan: '7', class: 'empty', text: 'Could not load orders.' })));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/* ───────────────────────── master data management ───────────────────────── */
+
+function managementRows(entity) {
+  if (entity === "customers") return state.customers;
+  if (entity === "stores") return state.stores;
+  return [...state.products.values()];
+}
+
+function actionCell(entity, id) {
+  return el("td", { class: "actions-col" }, el("div", { class: "row-actions" },
+    el("button", { class: "mini-button", type: "button", "data-edit": entity, "data-id": id, text: "Edit" }),
+    el("button", { class: "mini-button danger", type: "button", "data-remove": entity, "data-id": id, text: "Deactivate" }),
+  ));
+}
+
+function renderManagement(entity = state.managementEntity) {
+  state.managementEntity = entity;
+  document.querySelectorAll(".management-tabs button").forEach((button) => {
+    const active = button.dataset.entity === entity;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".management-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== entity;
+  });
+
+  $("customers-count").textContent = num.format(state.customers.length);
+  $("stores-count").textContent = num.format(state.stores.length);
+  $("products-count").textContent = num.format(state.products.size);
+  const query = $(`${entity}-search`).value.trim().toLowerCase();
+  const rows = managementRows(entity).filter((row) => Object.values(row).join(" ").toLowerCase().includes(query));
+  const body = $(`${entity}-body`);
+  body.replaceChildren();
+  if (!rows.length) {
+    const columns = entity === "customers" ? 4 : entity === "stores" ? 5 : 6;
+    body.append(el("tr", {}, el("td", { colspan: String(columns), class: "empty", text: query ? "No matching records." : "No active records." })));
+    return;
+  }
+  if (entity === "customers") {
+    for (const customer of rows) body.append(el("tr", {},
+      el("td", { text: customer.name }), el("td", { text: customer.email || "—" }),
+      el("td", { text: customer.phone || "—" }), actionCell(entity, customer.customer_id),
+    ));
+  } else if (entity === "stores") {
+    for (const store of rows) body.append(el("tr", {},
+      el("td", {}, el("strong", { text: store.code })), el("td", { text: store.name }),
+      el("td", {}, el("span", { class: `type-badge${store.node_type === "DC" ? " dc" : ""}`, text: store.node_type === "DC" ? "Distribution center" : "Store" })),
+      el("td", { text: store.location || "—" }), actionCell(entity, store.store_id),
+    ));
+  } else {
+    for (const product of rows) body.append(el("tr", {},
+      el("td", {}, el("strong", { text: product.sku })), el("td", { text: product.name }),
+      el("td", { text: product.category }), el("td", { class: "num", text: vnd.format(product.unit_price_vnd) }),
+      el("td", { class: "num", text: num.format(product.low_stock_threshold) }), actionCell(entity, product.product_id),
+    ));
+  }
+}
+
+function field(name, label, value = "", options = {}) {
+  const attrs = { name, id: `entity-${name}`, required: options.required !== false, value };
+  if (options.type) attrs.type = options.type;
+  if (options.min !== undefined) attrs.min = String(options.min);
+  if (options.placeholder) attrs.placeholder = options.placeholder;
+  const control = options.choices
+    ? el("select", attrs, ...options.choices.map(([optionValue, text]) => el("option", { value: optionValue, text })))
+    : el("input", attrs);
+  if (options.choices) control.value = String(value);
+  return el("label", { class: options.wide ? "wide" : "" }, label, control);
+}
+
+function recordFor(entity, id) {
+  const idField = entity === "customers" ? "customer_id" : entity === "stores" ? "store_id" : "product_id";
+  return managementRows(entity).find((row) => row[idField] === id);
+}
+
+function openEntityDialog(entity, id = null) {
+  const record = id ? recordFor(entity, id) : null;
+  state.managementEntity = entity;
+  state.editingId = id;
+  $("entity-dialog-title").textContent = `${record ? "Edit" : "Add"} ${entity.slice(0, -1)}`;
+  $("entity-message").hidden = true;
+  const fields = $("entity-fields");
+  if (entity === "customers") fields.replaceChildren(
+    field("name", "Name", record?.name, { wide: true }),
+    field("email", "Email", record?.email, { type: "email", required: false, placeholder: "name@example.com" }),
+    field("phone", "Phone", record?.phone, { required: false, placeholder: "+84…" }),
+  );
+  if (entity === "stores") fields.replaceChildren(
+    field("code", "Store code", record?.code, { placeholder: "HCM-02" }),
+    field("node_type", "Type", record?.node_type || "STORE", { choices: [["STORE", "Store"], ["DC", "Distribution center"]] }),
+    field("name", "Name", record?.name, { wide: true }),
+    field("location", "Location", record?.location, { wide: true, required: false }),
+  );
+  if (entity === "products") fields.replaceChildren(
+    field("sku", "SKU", record?.sku, { placeholder: "RS-0201" }),
+    field("category_id", "Category", record?.category_id || state.categories[0]?.category_id || "", { choices: state.categories.map((category) => [category.category_id, category.name]) }),
+    field("name", "Product name", record?.name, { wide: true }),
+    field("unit_price_vnd", "Price (VND)", record?.unit_price_vnd ?? 0, { type: "number", min: 0 }),
+    field("low_stock_threshold", "Low-stock threshold", record?.low_stock_threshold ?? 10, { type: "number", min: 0 }),
+  );
+  $("entity-dialog").showModal();
+}
+
+async function reloadMasterData() {
+  const [customers, stores, products, categories] = await Promise.all([
+    api("/customers?limit=500"), api("/stores?node_type=ALL"), api("/products?limit=5000"), api("/products/categories"),
+  ]);
+  state.customers = customers;
+  state.stores = stores;
+  state.products = new Map(products.map((product) => [product.product_id, product]));
+  state.categories = categories;
+  renderManagement();
+  renderStores();
+  renderOperateOptions();
+  renderReplenishProducts();
+  if (state.orderRecords.length) renderOrders();
+}
+
+async function saveEntity(event) {
+  event.preventDefault();
+  const entity = state.managementEntity;
+  const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+  if (entity === "products") {
+    values.unit_price_vnd = Number(values.unit_price_vnd);
+    values.low_stock_threshold = Number(values.low_stock_threshold);
+  }
+  for (const [key, value] of Object.entries(values)) if (value === "") values[key] = null;
+  const button = $("entity-save");
+  button.disabled = true;
+  $("management-status").textContent = "Saving…";
+  try {
+    await api(`/${entity}${state.editingId ? `/${state.editingId}` : ""}`, {
+      method: state.editingId ? "PUT" : "POST", body: JSON.stringify(values),
+    });
+    await reloadMasterData();
+    $("entity-dialog").close();
+    $("management-status").textContent = "Saved";
+  } catch (error) {
+    $("entity-message").textContent = error.message;
+    $("entity-message").hidden = false;
+    $("management-status").textContent = "Save failed";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deactivateEntity(entity, id) {
+  const record = recordFor(entity, id);
+  const label = record?.name || record?.sku || record?.code || "this record";
+  if (!confirm(`Deactivate ${label}? It will no longer appear in active lists.`)) return;
+  $("management-status").textContent = "Updating…";
+  try {
+    await api(`/${entity}/${id}`, { method: "DELETE" });
+    await reloadMasterData();
+    if (entity === "stores" && id === state.store) {
+      state.store = state.stores.find((store) => store.node_type !== "DC")?.store_id || state.stores[0]?.store_id || "";
+      if (state.store) await changeStore(state.store);
+    }
+    $("management-status").textContent = "Deactivated";
+  } catch (error) {
+    $("management-status").textContent = error.message;
   }
 }
 
@@ -247,7 +500,7 @@ const isDc = () => state.stores.find((s) => s.store_id === state.store)?.node_ty
 
 function renderStores() {
   const select = $("store-select");
-  const option = (s) => el("option", { value: s.store_id, text: `${s.name}${s.location ? ` — ${s.location}` : ""}` });
+  const option = (s) => el("option", { value: s.store_id, text: `${s.code} · ${s.name}${s.location ? ` — ${s.location}` : ""}` });
   const group = (label, type) => {
     const nodes = state.stores.filter((s) => (s.node_type || "STORE") === type);
     return nodes.length ? el("optgroup", { label }, ...nodes.map(option)) : null;
@@ -422,10 +675,29 @@ function renderTimeline() {
   list.replaceChildren();
   if (!tracker) {
     $("latest-tag").textContent = "None";
+    $("copy-source").textContent = "—";
+    $("copy-replica").textContent = "—";
+    $("copy-flink").textContent = "—";
+    $("copy-source-meta").textContent = "PostgreSQL authority";
+    $("copy-replica-meta").textContent = "Debezium → JDBC";
+    $("copy-flink-meta").textContent = "Derived availability";
     return;
   }
   $("latest-sub").textContent = `${tracker.label} · ${tracker.product}`;
   $("latest-tag").textContent = `v${tracker.version}`;
+  const copyValue = (layer) => layer.state === "ok" ? num.format(layer.quantity) : layer.state === "wait" ? "…" : "—";
+  const copyMeta = (layer, versionLabel) => {
+    if (layer.state === "ok") return `${versionLabel}${layer.version} · ${fmtMs(layer.ms)}`;
+    if (layer.state === "wait") return "catching up…";
+    if (layer.state === "na") return "not readable";
+    return "not seen in time";
+  };
+  $("copy-source").textContent = num.format(tracker.sourceQuantity);
+  $("copy-source-meta").textContent = `v${tracker.version} · committed (0 ms)`;
+  $("copy-replica").textContent = copyValue(tracker.replica);
+  $("copy-replica-meta").textContent = copyMeta(tracker.replica, "v");
+  $("copy-flink").textContent = copyValue(tracker.flink);
+  $("copy-flink-meta").textContent = copyMeta(tracker.flink, "source v");
   list.append(
     el("li", { class: "done" },
       el("span", { class: "step-num", text: "1" }),
@@ -436,34 +708,11 @@ function renderTimeline() {
   );
 }
 
-function renderHistory() {
-  const body = $("history-body");
-  $("history-count").textContent = String(state.history.length);
-  body.replaceChildren();
-  if (!state.history.length) {
-    body.append(el("tr", {}, el("td", { colspan: "5", class: "empty", text: "No operations yet." })));
-    return;
-  }
-  const cell = (layer) => {
-    if (layer.state === "ok") return fmtMs(layer.ms);
-    if (layer.state === "wait") return "waiting…";
-    if (layer.state === "na") return "not readable";
-    return "not seen in time";
-  };
-  for (const t of state.history.slice(0, 20)) {
-    body.append(el("tr", {},
-      el("td", { text: t.label }), el("td", { text: t.product }),
-      el("td", { class: "num", text: `v${t.version}` }),
-      el("td", { text: cell(t.replica) }), el("td", { text: cell(t.flink) }),
-    ));
-  }
-}
-
 /* ───────────────────────── tracking ───────────────────────── */
 
-function startTracker({ label, product, productId, storeId, version }) {
+function startTracker({ label, product, productId, storeId, version, sourceQuantity }) {
   const tracker = {
-    label, product, productId, storeId, version,
+    label, product, productId, storeId, version, sourceQuantity,
     t0: performance.now(),
     replica: { state: "wait", ms: null },
     flink: { state: "wait", ms: null },
@@ -471,11 +720,9 @@ function startTracker({ label, product, productId, storeId, version }) {
   };
   tracker.promise = new Promise((resolve) => { tracker.finished = resolve; });
   state.trackers.unshift(tracker);
-  state.history.unshift(tracker);
   state.touched.add(productId);
   renderPipeline(tracker);
   renderTimeline();
-  renderHistory();
   schedule(0);
   return tracker;
 }
@@ -494,6 +741,14 @@ function evaluateTrackers(storeId, data) {
     };
     resolve(t.replica, data.layers.replica, Boolean(row?.replica && row.replica.version >= t.version));
     resolve(t.flink, data.layers.serving, Boolean(row?.serving && row.serving.source_version >= t.version));
+    if (t.replica.state === "ok" && t.replica.quantity == null) {
+      t.replica.quantity = row.replica.quantity;
+      t.replica.version = row.replica.version;
+    }
+    if (t.flink.state === "ok" && t.flink.quantity == null) {
+      t.flink.quantity = row.serving.quantity;
+      t.flink.version = row.serving.source_version;
+    }
     if (t.replica.state !== "wait" && t.flink.state !== "wait") {
       t.done = true;
       t.finished();
@@ -522,7 +777,6 @@ async function tick() {
     for (const [storeId, data] of results) if (data) evaluateTrackers(storeId, data);
     renderPipeline(state.trackers[0] || null);
     renderTimeline();
-    renderHistory();
     if (state.tick % ALERT_EVERY_N_TICKS === 1 || hasActiveTrackers()) await loadAlerts();
     await refreshReplenishment();
   } catch (error) {
@@ -549,6 +803,7 @@ async function sell(productId, quantity) {
       eligible: i.eligible_return_quantity,
     })),
   });
+  loadOrders();
   return { label: `Sell ${quantity}`, productId, orderId: done.order_id };
 }
 
@@ -578,7 +833,7 @@ async function perform(kind, args) {
   if (!row) throw new Error("The change was committed, but the new stock level could not be read back.");
   const tracker = startTracker({
     label: result.label, product: `${row.sku} · ${row.name}`, productId: result.productId,
-    storeId, version: row.source.version,
+    storeId, version: row.source.version, sourceQuantity: row.source.quantity,
   });
   return { tracker, row };
 }
@@ -617,7 +872,7 @@ async function runGuided() {
   state.guided = true;
   $("btn-guided").disabled = true;
   updateHints();
-  location.hash = "#pipeline";
+  location.hash = "#operate";
   try {
     showMessage(`Guided demo on ${candidate.sku}: sell 1, return 1, restock 5.`);
     const sold = await perform("sell", [candidate.product_id, 1]);
@@ -829,7 +1084,10 @@ async function trackNode(nodeId, productId, label) {
   try {
     const data = await fetchComparison(nodeId);
     const row = data.rows.find((r) => r.product_id === productId);
-    if (row) startTracker({ label, product: `${row.sku} · ${row.name}`, productId, storeId: nodeId, version: row.source.version });
+    if (row) startTracker({
+      label, product: `${row.sku} · ${row.name}`, productId, storeId: nodeId,
+      version: row.source.version, sourceQuantity: row.source.quantity,
+    });
   } catch (error) { /* tracking is best effort; the transfer itself already succeeded */ }
 }
 
@@ -931,6 +1189,25 @@ async function changeStore(storeId) {
 }
 
 function bindEvents() {
+  document.querySelectorAll("[data-admin-tab]").forEach((tab) => tab.addEventListener("click", () => setAdminPage(tab.dataset.adminTab)));
+  document.querySelector('a[href="#details"]')?.addEventListener("click", () => {
+    $("details").open = true;
+  });
+  $("orders-refresh").addEventListener("click", loadOrders);
+  $("orders-search").addEventListener("input", renderOrders);
+  $("orders-status").addEventListener("change", renderOrders);
+  document.querySelectorAll(".management-tabs button").forEach((button) => button.addEventListener("click", () => renderManagement(button.dataset.entity)));
+  document.querySelectorAll(".management-panel input[type=search]").forEach((input) => input.addEventListener("input", () => renderManagement(input.id.replace("-search", ""))));
+  document.querySelectorAll("[data-add]").forEach((button) => button.addEventListener("click", () => openEntityDialog(button.dataset.add)));
+  $("management").addEventListener("click", (event) => {
+    const edit = event.target.closest("[data-edit]");
+    const remove = event.target.closest("[data-remove]");
+    if (edit) openEntityDialog(edit.dataset.edit, edit.dataset.id);
+    if (remove) deactivateEntity(remove.dataset.remove, remove.dataset.id);
+  });
+  $("entity-form").addEventListener("submit", saveEntity);
+  $("entity-dialog-close").addEventListener("click", () => $("entity-dialog").close());
+  $("entity-cancel").addEventListener("click", () => $("entity-dialog").close());
   document.querySelectorAll(".op-tabs button").forEach((b) => b.addEventListener("click", () => setOperation(b.dataset.op)));
   $("op-form").addEventListener("submit", onSubmit);
   $("f-qty").addEventListener("input", updateHints);
@@ -960,20 +1237,29 @@ function bindEvents() {
 
 async function boot() {
   bindEvents();
+  const requestedPage = location.hash.slice(1);
+  setAdminPage(["orders", "master", "flow"].includes(requestedPage) ? requestedPage : "flow", false);
   renderPipeline(null);
-  renderHistory();
   try {
-    const [stores, products] = await Promise.all([api("/stores?node_type=ALL"), api("/products?limit=500")]);
+    const [stores, products, customers, categories] = await Promise.all([
+      api("/stores?node_type=ALL"), api("/products?limit=5000"),
+      api("/customers?limit=500"), api("/products/categories"),
+    ]);
     state.stores = stores;
     state.products = new Map(products.map((p) => [p.product_id, p]));
+    state.customers = customers;
+    state.categories = categories;
     if (!stores.length) throw new Error("No stores found. Seed the source database first (python db/seeds/seed.py).");
     // Always open on a selling store: the sell and replenishment flows only run there.
     const saved = stores.find((s) => s.store_id === state.store);
-    if (!saved || saved.node_type === "DC") state.store = (stores.find((s) => s.node_type !== "DC") || stores[0]).store_id;
+    const presentationStore = stores.find((s) => s.code === "HCM-01");
+    if (!saved || saved.node_type === "DC") state.store = (presentationStore || stores.find((s) => s.node_type !== "DC") || stores[0]).store_id;
     renderStores();
+    renderManagement();
     await refreshSelected();
     await loadAlerts();
     await refreshReplenishment(true);
+    await loadOrders();
   } catch (error) {
     $("refresh-state").textContent = "offline";
     showMessage(`Cannot load the demo: ${error.message}`, "err");

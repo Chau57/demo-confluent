@@ -16,7 +16,7 @@ compose config >/dev/null
 
 services=(postgres-source postgres-confluent-target zookeeper kafka schema-registry connect flink-jobmanager flink-taskmanager)
 if [[ "${1:-}" == "--with-console" ]]; then
-  services+=(ksqldb-server control-center)
+  services+=(control-center)
 fi
 
 echo "Starting RetailSync local infrastructure..."
@@ -31,7 +31,7 @@ for _ in $(seq 1 40); do
 done
 compose exec -T kafka kafka-topics --bootstrap-server kafka:29092 --list >/dev/null 2>&1 || { echo "Kafka did not become ready within 120 seconds." >&2; exit 1; }
 
-compact_topics=(retailsync.cdc.categories retailsync.cdc.products retailsync.cdc.stores retailsync.cdc.customers retailsync.cdc.inventory_balances retailsync.cdc.restocks retailsync.cdc.stock_transfers retailsync.cdc.sales_orders retailsync.cdc.sales_order_items retailsync.cdc.sales_returns retailsync.cdc.sales_return_items inventory.availability customer.loyalty_scores replenishment.requests)
+compact_topics=(retailsync.cdc.categories retailsync.cdc.products retailsync.cdc.stores retailsync.cdc.customers retailsync.cdc.inventory_balances retailsync.cdc.restocks retailsync.cdc.stock_transfers retailsync.cdc.sales_orders retailsync.cdc.sales_order_items retailsync.cdc.sales_returns retailsync.cdc.sales_return_items inventory.availability replenishment.requests)
 for topic in "${compact_topics[@]}"; do
   compose exec -T kafka kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "${topic}" --partitions 1 --replication-factor 1 --config cleanup.policy=compact >/dev/null
 done
