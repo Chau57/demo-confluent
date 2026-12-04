@@ -3,6 +3,7 @@
 # What it collects
 #   - Confluent Cloud Metrics API (/export): Kafka cluster + Flink compute pool metrics
 #   - Kafka Connect worker JMX (Prometheus JMX exporter agent on connect:9404)
+#   - End-to-end latencies pushed by scripts/e2e_validation.py to the Pushgateway
 #
 # Usage (cloud mode, same file set as docker-compose.cloud.yml plus this overlay):
 #   .\observability\scripts\get_jmx_agent.ps1          # once: downloads the JMX exporter agent
@@ -46,6 +47,16 @@ services:
     networks:
       - retail-net
 
+  # Receives the latencies measured by scripts/e2e_validation.py (--pushgateway-url).
+  pushgateway:
+    image: prom/pushgateway:v1.11.5
+    container_name: retail-pushgateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9091:9091"
+    networks:
+      - retail-net
+
   grafana:
     image: grafana/grafana:13.3.1
     container_name: retail-grafana
@@ -78,6 +89,13 @@ configs:
         - job_name: prometheus
           static_configs:
             - targets: ["localhost:9090"]
+
+        # Latencies pushed by scripts/e2e_validation.py. honor_labels keeps the pushed
+        # job/scenario/step labels instead of overwriting them with the scrape target.
+        - job_name: pushgateway
+          honor_labels: true
+          static_configs:
+            - targets: ["pushgateway:9091"]
 
         # Kafka Connect worker (Debezium source + JDBC sinks) via JMX exporter agent.
         - job_name: connect-jmx

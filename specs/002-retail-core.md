@@ -73,16 +73,22 @@ commands, inventory is non-negative, and each mutation uses a stable `Idempotenc
 | GET | `/orders/{id}` | Order with items and eligible return quantity |
 | POST | `/orders/{id}/returns` | Partial return |
 | POST | `/inventory/checkout` | One-call storefront quick checkout |
-| POST | `/inventory/restocks` | Restock a store |
+| POST | `/inventory/restocks` | Receive supplier stock at a distribution center (stores return `RESTOCK_DC_ONLY`) |
+| POST | `/replenishment/requests` | Decide a transfer from current stock for a store and product |
 | POST/GET | `/transfers`, `/transfers/{id}` | Create, list, get transfer |
 | POST | `/transfers/{id}/ship`, `/receive`, `/cancel` | Transfer transitions |
 | GET | `/inventory/availability` | Derived read (Flink output replicated to target) |
 | GET | `/inventory/alerts` | Derived read (low-stock alerts) |
-| GET | `/demo/comparison` | Source vs serving inventory comparison |
+| GET | `/demo/comparison` | Source vs replica vs serving inventory comparison, one status per layer (`SYNCED`, `LAGGING`, `MISMATCH`, `MISSING`, `AHEAD`, `UNAVAILABLE`) |
+| GET | `/metrics`, `/metrics/json` | In-process counters, also under `/api` (see `docs/api-contracts.md`) |
 
 `/inventory/availability` and `/inventory/alerts` only read derived data; FastAPI never
-computes it. The `replenishment.requests` topic has no sink and no API route; it is consumed
-by `scripts/replenishment_consumer.py`.
+computes it. The `replenishment.requests` topic has no sink; the consumer
+`scripts/replenishment_consumer.py` reads it and calls `POST /replenishment/requests`, which
+decides from current stock and ignores any quantity suggested upstream.
+
+Every response carries an `X-Correlation-ID` header (the request's `X-Correlation-ID` or
+`X-Request-ID` when present, otherwise a generated UUID).
 
 ## 5. Implementation Tasks
 

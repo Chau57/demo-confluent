@@ -91,9 +91,11 @@ confluent/scripts/       deploy_managed_connectors.py, deploy_flink_cloud.py, fl
                          register_schemas.py, plus local-profile scripts
 confluent/*.sql          01_source_replication_user.sql, 02_target_write_user.sql, verify_*.sql
 scripts/                 setup_neon_db.py, neon_e2e_check.py, pipeline_demo_run.py, teardown_cloud.ps1,
-                         replenishment_consumer.py, generate_lineage.py, kafka_smoke.py, e2e_validation.py
+                         replenishment_consumer.py, generate_lineage.py, kafka_smoke.py, e2e_validation.py,
+                         benchmark.py
 infrastructure/          local-profile lifecycle scripts and compose
 observability/           Prometheus/Grafana overlay (docs/observability.md)
+benchmark_results/       output of scripts/benchmark.py
 docs/                    architecture, data model, API and CDC contracts, runbooks, generated lineage
 specs/                   these specifications
 tests/                   pytest suites (live suites are opt-in)

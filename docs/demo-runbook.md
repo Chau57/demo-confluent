@@ -14,7 +14,7 @@ complement each other; say which one you are showing.
 
 ```powershell
 python scripts/replenishment_consumer.py --auto-advance      # keep running in its own terminal
-python confluent/scripts/deploy_flink_cloud.py status         # 4 statements RUNNING
+python confluent/scripts/deploy_flink_cloud.py status         # 3 statements RUNNING
 python confluent/scripts/deploy_managed_connectors.py status  # only if you use managed connectors
 ```
 
@@ -35,9 +35,9 @@ Each cycle goes through the real FastAPI write path. Every node gets traffic:
 
 | Action in the script | Source table | Lights up in lineage |
 |---|---|---|
-| Sale (create + complete) | `sales_orders`, `sales_order_items`, `inventory_balances` | `debezium-transactions`, CDC topics, all 4 Flink statements, serving topics, sinks |
+| Sale (create + complete) | `sales_orders`, `sales_order_items`, `inventory_balances` | `debezium-transactions`, CDC topics, all 3 Flink statements, serving topics, sinks |
 | Return (every 2nd cycle) | `sales_returns`, `sales_return_items` | returns only |
-| Restock (every 3rd) | `restocks`, `inventory_balances` | `inventory.availability`, alerts |
+| Restock at DC + transfer to store (every 3rd) | `restocks`, `stock_transfers`, `inventory_balances` | `inventory.availability`, alerts |
 | Transfer DC to store (every 5th) | `stock_transfers`, `inventory_balances` | `stock_transfers` branch, `replenishment.requests` retraction |
 | Reference touch (cycle 1, then every 4th) | `categories`, `products`, `stores`, `customers` | `debezium-reference` branch |
 

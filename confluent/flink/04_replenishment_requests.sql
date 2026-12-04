@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS cdc_inventory_balances_repl (
 CREATE TABLE IF NOT EXISTS cdc_products_repl (
     product_id STRING,
     low_stock_threshold INT,
+    active BOOLEAN,
     PRIMARY KEY (product_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS cdc_products_repl (
 CREATE TABLE IF NOT EXISTS cdc_stores_repl (
     store_id STRING,
     node_type STRING,
+    active BOOLEAN,
     PRIMARY KEY (store_id) NOT ENFORCED
 ) WITH (
     'connector' = 'kafka',
@@ -99,4 +101,7 @@ JOIN cdc_inventory_balances_repl AS d
 JOIN cdc_stores_repl AS dc
     ON d.store_id = dc.store_id AND dc.node_type = 'DC'
 WHERE b.quantity <= p.low_stock_threshold
-  AND d.quantity > 0;
+  AND d.quantity > 0
+  AND s.active = TRUE
+  AND dc.active = TRUE
+  AND p.active = TRUE;

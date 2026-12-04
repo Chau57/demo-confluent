@@ -35,21 +35,31 @@ Each JDBC sink applies `ExtractNewRecordState` at the consumer boundary. It uses
 record overwrites the same primary key and a tombstone hard-deletes that key. Sink-side
 unwrapping deliberately keeps the governed Kafka contract rich enough for audit consumers.
 
-## Topics
+## Topics (Raw CDC and Derived Streams)
 
-| Topic | Source table | Avro key fields | Value/delete contract |
-|---|---|---|---|
-| `retailsync.cdc.categories` | `categories` | `category_id` | Envelope and tombstone |
-| `retailsync.cdc.products` | `products` | `product_id` | Envelope and tombstone |
-| `retailsync.cdc.stores` | `stores` | `store_id` | Envelope and tombstone |
-| `retailsync.cdc.customers` | `customers` | `customer_id` | Envelope and tombstone |
-| `retailsync.cdc.inventory_balances` | `inventory_balances` | `store_id, product_id` | Envelope and tombstone |
-| `retailsync.cdc.restocks` | `restocks` | `restock_id` | Envelope and tombstone |
-| `retailsync.cdc.stock_transfers` | `stock_transfers` | `transfer_id` | Envelope and tombstone |
-| `retailsync.cdc.sales_orders` | `sales_orders` | `order_id` | Envelope and tombstone |
-| `retailsync.cdc.sales_order_items` | `sales_order_items` | `order_item_id` | Envelope and tombstone |
-| `retailsync.cdc.sales_returns` | `sales_returns` | `return_id` | Envelope and tombstone |
-| `retailsync.cdc.sales_return_items` | `sales_return_items` | `return_item_id` | Envelope and tombstone |
+### Raw CDC Topics
+
+| Topic | Source table | Avro key fields | Primary Key Semantics | Changelog & Tombstone Behavior | Target Table Mapping |
+|---|---|---|---|---|---|
+| `retailsync.cdc.categories` | `categories` | `category_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` with null value tombstone | `categories` |
+| `retailsync.cdc.products` | `products` | `product_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` with null value tombstone | `products` |
+| `retailsync.cdc.stores` | `stores` | `store_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` with null value tombstone | `stores` |
+| `retailsync.cdc.customers` | `customers` | `customer_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` with null value tombstone | `customers` |
+| `retailsync.cdc.inventory_balances` | `inventory_balances` | `store_id, product_id` | Composite `(store_id, product_id)` | Upsert on `c`/`u`, delete on `d` with null value tombstone | `inventory_balances` |
+| `retailsync.cdc.restocks` | `restocks` | `restock_id` | Single UUID PK | Append/upsert on `c`, delete on `d` | `restocks` |
+| `retailsync.cdc.stock_transfers` | `stock_transfers` | `transfer_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` | `stock_transfers` |
+| `retailsync.cdc.sales_orders` | `sales_orders` | `order_id` | Single UUID PK | Upsert on `c`/`u`, delete on `d` | `sales_orders` |
+| `retailsync.cdc.sales_order_items` | `sales_order_items` | `order_item_id` | Single UUID PK | Append/upsert on `c`, delete on `d` | `sales_order_items` |
+| `retailsync.cdc.sales_returns` | `sales_returns` | `return_id` | Single UUID PK | Append/upsert on `c`, delete on `d` | `sales_returns` |
+| `retailsync.cdc.sales_return_items` | `sales_return_items` | `return_item_id` | Single UUID PK | Append/upsert on `c`, delete on `d` | `sales_return_items` |
+
+### Derived Flink Processing Topics
+
+| Topic | Producing Flink Job | Avro Key | Value Schema | Primary Key Semantics | Retention & Cleanup | Downstream Target Mapping |
+|---|---|---|---|---|---|---|
+| `inventory.availability` | Job 01 (`01_inventory_availability.sql`) | `store_id, product_id` | `store_id, product_id, quantity, status, source_version, as_of` | Upsert keyed by `(store_id, product_id)`. Real-time status: `IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`. | `compact`, 7 days | `inventory_availability` |
+| `inventory.low_stock_alerts` | Job 02 (`02_low_stock_alerts.sql`) | `alert_id` (`store_id:product_id`) | `alert_id, store_id, product_id, old_status, new_status, quantity, low_stock_threshold, alert_time` | Current-state upsert keyed by `store:product`. When stock rises above threshold, Flink retracts and writes tombstone. | `compact`, 7 days | `low_stock_alerts` |
+| `replenishment.requests` | Job 04 (`04_replenishment_requests.sql`) | `to_store_id, product_id` | `to_store_id, product_id, source_dc_id, store_quantity, low_stock_threshold, dc_quantity, suggested_qty, source_version, as_of` | Upsert keyed by `(to_store_id, product_id)`. Emitted when store is low and DC has stock; retracted with tombstone when store is replenished or DC empty. | `compact`, 7 days | Consumed by `scripts/replenishment_consumer.py` |
 
 `categories` and `customers` are justified reference topics: products have a mandatory
 category foreign key and orders may reference customers. Replicating them lets an empty target

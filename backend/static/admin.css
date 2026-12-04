@@ -299,6 +299,12 @@ td.missing { color: var(--muted); }
 .badge.ok { background: var(--green-soft); color: var(--green-dark); }
 .badge.wait { background: var(--gold-soft); color: var(--gold); }
 .badge.na { background: #eef0ef; color: #5b6764; }
+.badge.pending { background: #fff7df; color: #8a6212; border: 1px solid #f3dda1; }
+.badge.shipping { background: #e8f1ff; color: #315b91; border: 1px solid #bfd5f5; }
+.badge.delivered { background: #f1eafd; color: #70419a; border: 1px solid #d9c4f2; }
+.badge.completed { background: #e5f6ed; color: #147044; border: 1px solid #b8e7ca; }
+.badge.returned { background: #fff0e8; color: #a44b25; border: 1px solid #f3c8b2; }
+.badge.cancelled { background: #fdebec; color: #a52f3b; border: 1px solid #f2bdc3; }
 
 /* Eye-catching Flink Stock Status Badges */
 .badge.status-in { background: #e8f5ec; color: #15803d; border: 1px solid #bbf7d0; }
@@ -466,7 +472,7 @@ footer { max-width: 1248px; }
 }
 
 /* lineage map (ported from the 5173 UI) with live trace states set by admin.js */
-.lineage-map { padding: 18px; overflow: visible; border: 1px solid var(--border); border-radius: 11px; background: linear-gradient(145deg, #f8fbfa, #f0f5f3); }
+.lineage-map { position: relative; padding: 18px; overflow: visible; border: 1px solid var(--border); border-radius: 11px; background: linear-gradient(145deg, #f8fbfa, #f0f5f3); }
 .lineage-core-flow { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: center; }
 .lnode { position: relative; min-width: 175px; display: grid; align-content: center; gap: 3px; min-height: 76px; padding: 12px 13px; border: 1.5px solid #cbd9d5; border-radius: 9px; background: #fff; transition: border-color .25s, box-shadow .25s, background .25s, transform .25s; }
 .lnode > span { color: #71807c; font-size: 8px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; }
@@ -485,6 +491,8 @@ footer { max-width: 1248px; }
 .lineage-core-flow > .topic-node { flex-grow: .9; }
 .lstatus { justify-self: start; margin-top: 3px; padding: 1px 6px; border-radius: 3px; background: #eef0ef; color: #5b6764; font-size: 9px; font-style: normal; font-weight: 700; }
 .lnode.active, .route-target.active { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(138,98,18,.14); background: #fffdf6; transform: translateY(-2px); }
+.lnode[tabindex], .route-target[tabindex] { cursor: help; }
+.lnode.active, .route-target.active { animation: lineage-pulse 1.25s ease-in-out infinite; }
 .lnode.done, .route-target.done { border-color: #78bba8; background: #f4faf8; }
 .lnode.error, .route-target.error { border-color: var(--bad); box-shadow: 0 0 0 3px rgba(184,58,69,.12); }
 .lnode.active .lstatus, .route-target.active .lstatus { background: var(--gold-soft); color: var(--gold); }
@@ -498,6 +506,15 @@ footer { max-width: 1248px; }
 .ledge.flowing i::after { background: none; }
 .ledge.done i { background: var(--green); }
 .ledge.done i::after { border-left-color: var(--green); }
+ .ledge.flowing i { animation: lineage-flow 1s linear infinite; }
+@keyframes lineage-pulse { 50% { box-shadow: 0 0 0 5px rgba(138,98,18,.24); } }
+@keyframes lineage-flow { 50% { filter: brightness(1.25); } }
+.lineage-tooltip { position: absolute; z-index: 20; width: 250px; display: none; padding: 11px 13px; border: 1px solid #9fc8bb; border-radius: 8px; background: #fff; color: var(--muted); box-shadow: 0 10px 24px rgba(24, 65, 54, .18); pointer-events: none; }
+.lineage-tooltip.visible { display: block; animation: tooltip-in .12s ease-out; }
+.lineage-tooltip strong { display: block; margin-bottom: 3px; color: var(--text); font-size: 12px; }
+.lineage-tooltip p { margin: 0; font-size: 11px; line-height: 1.4; }
+@keyframes tooltip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .lnode.active, .route-target.active, .ledge.flowing i { animation: none; } }
 .split-edge, .merge-edge { width: 78px; flex-basis: 78px; }
 .lfan-label { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; margin: 15px 0 9px; color: #5e706a; font-size: 9px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; }
 .lfan-label i { width: 120px; height: 1px; background: #8eaaa3; }

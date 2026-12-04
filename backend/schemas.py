@@ -193,6 +193,19 @@ class TransferResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ReplenishmentRequest(BaseModel):
+    """A signal to look at one store and product. It carries no quantity on purpose."""
+    store_id: uuid.UUID
+    product_id: uuid.UUID
+
+
+class ReplenishmentResponse(BaseModel):
+    outcome: str  # CREATED | EXISTING | NOT_NEEDED
+    reason: str | None = None
+    transfer: TransferResponse | None = None
+    replayed: bool = False
+
+
 class ReturnItemRequest(BaseModel):
     order_item_id: uuid.UUID
     quantity: PositiveQty
@@ -278,6 +291,9 @@ class ComparisonRow(BaseModel):
     serving: ServingView | None = None
     replica_ok: bool | None = None
     serving_ok: bool | None = None
+    # SYNCED | LAGGING | MISMATCH | MISSING | AHEAD | UNAVAILABLE
+    replica_status: str | None = None
+    serving_status: str | None = None
 
 
 class ComparisonSummary(BaseModel):
@@ -286,6 +302,9 @@ class ComparisonSummary(BaseModel):
     replica_synced: int | None = None
     serving_synced: int | None = None
     fully_synced: int | None = None
+    # Product ids present downstream but not in the source (EXTRA); None when the layer is unreadable.
+    replica_extra: list[str] | None = None
+    serving_extra: list[str] | None = None
 
 
 class ComparisonLayers(BaseModel):

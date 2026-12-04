@@ -133,13 +133,20 @@ while ($Loop -or $cycle -lt $Cycles) {
         }
     }
 
-    # Restock every third cycle so sales never exhaust the stock.
-    if ($cycle % 3 -eq 0) {
+    # Supplier stock arrives at the DC only, then moves to the store by transfer, every third
+    # cycle, so sales never exhaust the stock.
+    if ($cycle % 3 -eq 0 -and $dc) {
         Invoke-Safe 'restock' {
             $null = Invoke-Api POST '/inventory/restocks' @{
-                store_id = $store.store_id; product_id = $product.product_id; quantity = 5
+                store_id = $dc.store_id; product_id = $product.product_id; quantity = 5
             } (New-Key)
-            Write-Step "restock: +5 $($product.sku)"
+            $t = Invoke-Api POST '/transfers' @{
+                from_node_id = $dc.store_id; to_node_id = $store.store_id
+                product_id = $product.product_id; quantity = 5
+            } (New-Key)
+            $t = Invoke-Api POST "/transfers/$($t.transfer_id)/ship" $null (New-Key)
+            $null = Invoke-Api POST "/transfers/$($t.transfer_id)/receive" $null (New-Key)
+            Write-Step "restock: +5 $($product.sku) via $($dc.code) -> $StoreCode"
         }
     }
 

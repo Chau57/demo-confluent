@@ -1,0 +1,182 @@
+{
+  "run_id": "bench-20261201-110150-5b3a27",
+  "timestamp": "2026-12-01T11:01:50.206030+00:00",
+  "git_commit": "174dfe40a6f7e98b033aa82026c5044ca7d9dbd4",
+  "config": {
+    "api_url": "http://127.0.0.1:8000/api",
+    "profile": "local",
+    "seed": 42,
+    "duration_s": 5.0,
+    "concurrency": 4,
+    "rate_limit_ops_sec": 50.0,
+    "burst_intensity": 20,
+    "store_count": 3,
+    "product_count": 20,
+    "dry_run": true,
+    "output_dir": "benchmark_results",
+    "scenarios": [
+      "baseline",
+      "sustained",
+      "burst",
+      "concurrent_sales",
+      "competing_stores_dc",
+      "duplicate_recommendation_replay",
+      "consumer_restart",
+      "connector_recovery",
+      "dc_inventory_fanout",
+      "reconciliation"
+    ]
+  },
+  "summary": {
+    "total_scenarios": 10,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "dry_run": 10,
+    "total_duration_s": 0.0
+  },
+  "cloud_telemetry_contract": {
+    "flink_cfu": "UNAVAILABLE_WITHOUT_CLOUD_TELEMETRY",
+    "flink_state_size_mb": "UNAVAILABLE_WITHOUT_CLOUD_TELEMETRY",
+    "kafka_ingress_mb": "UNAVAILABLE_WITHOUT_CLOUD_TELEMETRY",
+    "neon_wal_backlog_mb": "UNAVAILABLE_WITHOUT_CLOUD_TELEMETRY"
+  },
+  "ibm_cdc_comparison_contract": {
+    "replication_model": "PostgreSQL Logical Decoding -> Confluent Kafka CDC",
+    "cdc_envelope_type": "Debezium Avro",
+    "target_sink_type": "JDBC Upsert Sink",
+    "source_operations_evaluated": [
+      "INSERT",
+      "UPDATE",
+      "DELETE",
+      "TRANSFERS",
+      "RESTOCKS"
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "baseline",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "sustained",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "burst",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "concurrent_sales",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "competing_stores_dc",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "duplicate_recommendation_replay",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "consumer_restart",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {
+        "note": "Simulated consumer restart latency boundary"
+      },
+      "errors": []
+    },
+    {
+      "name": "connector_recovery",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {
+        "note": "Connector recovery dry-run check"
+      },
+      "errors": []
+    },
+    {
+      "name": "dc_inventory_fanout",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    },
+    {
+      "name": "reconciliation",
+      "status": "DRY_RUN",
+      "duration_s": 0.0,
+      "total_ops": 0,
+      "successful_ops": 0,
+      "failed_ops": 0,
+      "throughput_ops_sec": 0.0,
+      "latencies_ms": {},
+      "details": {},
+      "errors": []
+    }
+  ]
+}

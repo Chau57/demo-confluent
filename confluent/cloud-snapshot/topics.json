@@ -1,6 +1,6 @@
-﻿[
+[
     {
-        "name":  "__debezium-heartbeat-lcc-573wyv2.retailsync-txn",
+        "name":  "__debezium-heartbeat-lcc-8177mq0.retailsync-ref",
         "partitions":  1,
         "replication_factor":  3,
         "config":  {
@@ -13,7 +13,7 @@
                    }
     },
     {
-        "name":  "__debezium-heartbeat-lcc-k82nwym.retailsync-ref",
+        "name":  "__debezium-heartbeat-lcc-k822g6p.retailsync-txn",
         "partitions":  1,
         "replication_factor":  3,
         "config":  {
@@ -21,188 +21,6 @@
                        "retention.ms":  "604800000",
                        "retention.bytes":  "-1",
                        "max.message.bytes":  "8388608",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-573wvdz",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-6kn3n02",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-817w797",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-9ko7oj5",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-do595dd",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-gq2n2dn",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-j5232dw",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-pgorodk",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-rrg5g3k",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-v79r9on",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-w7050qm",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-xq0m0gx",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-yo5m5pj",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
-                       "min.insync.replicas":  "2",
-                       "delete.retention.ms":  "86400000"
-                   }
-    },
-    {
-        "name":  "dlq-lcc-zmzgz1d",
-        "partitions":  1,
-        "replication_factor":  3,
-        "config":  {
-                       "cleanup.policy":  "delete",
-                       "retention.ms":  "604800000",
-                       "retention.bytes":  "-1",
-                       "max.message.bytes":  "2097164",
                        "min.insync.replicas":  "2",
                        "delete.retention.ms":  "86400000"
                    }

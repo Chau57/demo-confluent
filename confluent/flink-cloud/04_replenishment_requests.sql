@@ -54,4 +54,7 @@ JOIN `retailsync.cdc.inventory_balances` AS d
 JOIN `retailsync.cdc.stores` AS dc
     ON d.store_id = dc.store_id AND dc.node_type = 'DC'
 WHERE b.quantity <= p.low_stock_threshold
-  AND d.quantity > 0;
+  AND d.quantity > 0
+  AND s.active = TRUE
+  AND dc.active = TRUE
+  AND p.active = TRUE;

@@ -1,0 +1,11 @@
+scenario,status,duration_s,total_ops,successful_ops,failed_ops,throughput_ops_sec
+baseline,DRY_RUN,0.0,0,0,0,0.0
+sustained,DRY_RUN,0.0,0,0,0,0.0
+burst,DRY_RUN,0.0,0,0,0,0.0
+concurrent_sales,DRY_RUN,0.0,0,0,0,0.0
+competing_stores_dc,DRY_RUN,0.0,0,0,0,0.0
+duplicate_recommendation_replay,DRY_RUN,0.0,0,0,0,0.0
+consumer_restart,DRY_RUN,0.0,0,0,0,0.0
+connector_recovery,DRY_RUN,0.0,0,0,0,0.0
+dc_inventory_fanout,DRY_RUN,0.0,0,0,0,0.0
+reconciliation,DRY_RUN,0.0,0,0,0,0.0

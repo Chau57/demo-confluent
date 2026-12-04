@@ -194,6 +194,35 @@
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true}}, "overrides": []},
       "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
       "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "max by (connector) (kafka_connect_sink_task_sink_record_active_count_max)", "legendFormat": "{{connector}}"}]
+    },
+
+    {"id": 60, "type": "row", "title": "6. End-to-end latency (measured by scripts/e2e_validation.py)", "collapsed": false, "panels": [], "gridPos": {"x": 0, "y": 66, "w": 24, "h": 1}},
+    {
+      "id": 61, "type": "stat", "title": "Time since last e2e run",
+      "description": "Latency panels show the last pushed run, not live traffic. Run e2e_validation.py with --pushgateway-url to refresh.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 67, "w": 4, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "noValue": "no run"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "none"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "time() - max(retailsync_e2e_last_run_timestamp_seconds)"}]
+    },
+    {
+      "id": 62, "type": "bargauge", "title": "End-to-end visibility (commit to serving API), last run",
+      "description": "Source commit until the serving API shows the new state. Resolution is one poll interval (0.25s by default).",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 4, "y": 67, "w": 20, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0, "noValue": "not measured"}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "orientation": "horizontal", "displayMode": "gradient"},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "retailsync_e2e_latency_seconds{stage=\"end_to_end_visibility\"}", "legendFormat": "{{scenario}} / {{step}}"}]
+    },
+    {
+      "id": 63, "type": "timeseries", "title": "Latency by stage across runs (average of scenarios)",
+      "description": "cdc = commit to Debezium record, flink = CDC record to Flink output, replica = commit to replica DB, end_to_end = commit to serving API.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 75, "w": 24, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "custom": {"lineWidth": 1, "fillOpacity": 10, "spanNulls": true, "showPoints": "auto"}}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}, "tooltip": {"mode": "multi"}},
+      "targets": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "avg by (stage) (retailsync_e2e_latency_seconds{stage=~\"cdc_latency|flink_latency|replica_convergence|end_to_end_visibility\"})", "legendFormat": "{{stage}}"}]
     }
   ]
 }

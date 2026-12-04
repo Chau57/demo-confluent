@@ -14,7 +14,7 @@ Run these in separate terminals and leave them open:
 # Terminal 1 — keep the replenishment loop alive
 .\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance
 
-# Terminal 2 — confirm Flink statements are healthy (expect 4 × RUNNING)
+# Terminal 2 — confirm Flink statements are healthy (expect 3 × RUNNING)
 .\.venv\Scripts\python.exe confluent/scripts/deploy_flink_cloud.py status
 
 # Terminal 3 — warm the pipeline so Stream Lineage has data to show
@@ -77,9 +77,10 @@ In Stream Lineage, set the time window to the shortest range that still shows no
    Click **Sell** enough times to cross the low-stock line.
 
    > "When a store falls to its threshold, Flink's replenishment job emits a request to the
-   > `replenishment.requests` topic. The consumer process picks it up, calls
-   > `POST /api/transfers`, and ships and receives a transfer automatically. Watch the
-   > balance come back — driven entirely by data, not by polling or scheduling."
+   > `replenishment.requests` topic. The consumer process picks it up and sends only the store
+   > and product to `POST /api/replenishment/requests`. The backend recomputes the quantity from
+   > current stock, opens a transfer, and the consumer ships and receives it automatically.
+   > Watch the balance come back — driven entirely by data, not by polling or scheduling."
 
 **Key line to deliver:**
 > "Writes only touch the source database. Everything else is derived from the change log."
@@ -198,7 +199,7 @@ Point at each panel in turn:
    > "Lag tells you whether the downstream is keeping up. Spikes here are the first sign
    > of a backpressure problem before any user ever sees stale data."
 
-2. **Flink statement status** — four rows, each should show RUNNING.
+2. **Flink statement status** — three rows, each should show RUNNING.
 
    > "If a Flink statement is in a restarting loop it shows up here immediately."
 
@@ -248,7 +249,8 @@ Pause for questions.
 > upsert sinks. The JDBC Sink upserts by Avro record key; Flink uses changelog-aware state.
 > The replenishment consumer uses a deterministic idempotency key
 > (`replen:{store}:{product}:{source_version}`) so a replay returns the original transfer
-> rather than opening a second one.
+> rather than opening a second one. The backend also decides from current stock, not from the
+> recommendation, and a partial unique index allows only one open transfer per store and product.
 
 **Q: Why two Debezium connectors?**
 > Reference data (products, stores, customers, categories) changes infrequently and doesn't

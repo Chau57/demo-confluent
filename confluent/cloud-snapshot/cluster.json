@@ -1,6 +1,6 @@
-﻿{
+{
     "is_current":  true,
-    "id":  "lkc-zmzgkq3",
+    "id":  "lkc-5733w02",
     "name":  "retailsync",
     "type":  "BASIC",
     "ingress_limit":  250,
@@ -14,5 +14,5 @@
     "endpoint":  "SASL_SSL://pkc-312o0.ap-southeast-1.aws.confluent.cloud:9092",
     "rest_endpoint":  "https://pkc-312o0.ap-southeast-1.aws.confluent.cloud:443",
     "max_ecku":  50,
-    "topic_count":  30
+    "topic_count":  16
 }
