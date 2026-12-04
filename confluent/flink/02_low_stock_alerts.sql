@@ -1,6 +1,8 @@
 -- =============================================================
 -- RetailSync Flink Pipeline 02: Low Stock Alerts (SPEC-004)
--- Emits deterministic alerts when inventory balance transitions to or drops below low stock threshold.
+-- Current low-stock STATE: one row per (store, product) at or below its threshold, keyed
+-- store:product. Further sales update the row; it is retracted when the store is replenished.
+-- old_status is NULL: this job does not keep the previous status (see the cloud variant).
 -- =============================================================
 
 CREATE TABLE IF NOT EXISTS cdc_inventory_balances_alerts (
@@ -62,10 +64,10 @@ CREATE TABLE IF NOT EXISTS low_stock_alerts_sink (
 
 INSERT INTO low_stock_alerts_sink
 SELECT
-    CONCAT(b.store_id, ':', b.product_id, ':', CAST(b.version AS STRING)) AS alert_id,
+    CONCAT(b.store_id, ':', b.product_id) AS alert_id,
     b.store_id,
     b.product_id,
-    'IN_STOCK' AS old_status,
+    CAST(NULL AS STRING) AS old_status,
     CASE
         WHEN b.quantity <= 0 THEN 'OUT_OF_STOCK'
         ELSE 'LOW_STOCK'

@@ -224,7 +224,15 @@ function renderOrders() {
   }
   for (const order of filtered) {
     const itemText = order.items.map((item) => `${item.quantity}× ${item.sku}`).join(', ');
-    const statusClass = order.status === 'COMPLETED' ? 'ok' : order.status === 'CANCELLED' ? 'na' : 'wait';
+    const statusClass = {
+      PENDING: 'pending',
+      SHIPPING: 'shipping',
+      DELIVERED: 'delivered',
+      RECEIVED: 'delivered',
+      COMPLETED: 'completed',
+      RETURNED: 'returned',
+      CANCELLED: 'cancelled',
+    }[order.status] || 'pending';
     body.append(el('tr', {},
       el('td', {}, el('strong', { text: shortId(order.order_id) }), el('small', { class: 'order-id', text: order.order_id })),
       el('td', { text: new Date(order.created_at).toLocaleString() }),
@@ -428,10 +436,22 @@ function statusBadge(status) {
 }
 
 function stateBadge(row, layers) {
-  if (!layers.replica && !layers.serving) return el("span", { class: "badge na", text: "source only" });
+  if (!layers.replica && !layers.serving) return el("span", { class: "badge na", text: "UNAVAILABLE" });
+  if (row.replica_status === "MISMATCH" || row.serving_status === "MISMATCH") {
+    return el("span", { class: "badge err", text: "MISMATCH" });
+  }
+  if (row.replica_status === "MISSING" || row.serving_status === "MISSING") {
+    return el("span", { class: "badge warn", text: "MISSING" });
+  }
+  if (row.replica_status === "LAGGING" || row.serving_status === "LAGGING") {
+    return el("span", { class: "badge wait", text: "LAGGING" });
+  }
+  if (row.replica_status === "AHEAD" || row.serving_status === "AHEAD") {
+    return el("span", { class: "badge wait", text: "AHEAD" });
+  }
   const ok = (layers.replica ? row.replica_ok : true) && (layers.serving ? row.serving_ok : true);
-  if (ok) return el("span", { class: "badge ok", text: "in sync" });
-  return el("span", { class: "badge wait", text: "catching up" });
+  if (ok) return el("span", { class: "badge ok", text: "SYNCED" });
+  return el("span", { class: "badge wait", text: "LAGGING" });
 }
 
 function qtyCell(value, ok, layerAvailable) {
@@ -518,11 +538,15 @@ function renderNodeTag() {
   tag.className = `tag${dc ? " tag-dc" : ""}`;
   $("dc-note").hidden = !dc;
   document.querySelectorAll(".op-tabs button").forEach((b) => {
-    const blocked = dc && b.dataset.op !== "restock";
+    const restockTab = b.dataset.op === "restock";
+    const blocked = dc ? !restockTab : restockTab;
     b.disabled = blocked;
-    b.title = blocked ? "A distribution center does not sell to customers. Use Restock, or ship a transfer to a store." : "";
+    b.title = !blocked ? "" : dc
+      ? "A distribution center does not sell to customers. Use Restock, or ship a transfer to a store."
+      : "Supplier stock enters at the distribution center. Restock the DC, then ship a transfer to this store.";
   });
   if (dc && state.op !== "restock") setOperation("restock");
+  if (!dc && state.op === "restock") setOperation("sell");
 }
 
 function sessionOrdersForStore() {
@@ -616,7 +640,56 @@ function setPipe(id, status) {
   if (status !== "idle") pipe.classList.add(status);
 }
 
+function lineageInspectorText(node) {
+  if (node.dataset.lineageInfo) return node.dataset.lineageInfo;
+  const label = node.querySelector("b")?.textContent.trim() || node.textContent.trim();
+  if (label.includes("Source PostgreSQL")) return "The source database is the system of record. Every demo action is committed here first inside a business transaction.";
+  if (label.includes("JDBC sinks")) return "JDBC sink connectors consume CDC topics and upsert rows into the operational replica.";
+  if (label.includes("Derived-read")) return "These endpoints read synchronized data for application screens and verification.";
+  if (label.includes("inventory.availability")) return "A compact derived topic carrying the availability result produced by Flink.";
+  if (label.includes("replenishment.requests")) return "A derived topic containing replenishment requests for the demo worker.";
+  return `${label} is part of the configured RetailSync data lineage.`;
+}
+
+function bindLineageInspector() {
+  const tooltip = $("lineage-tooltip");
+  const map = document.querySelector(".lineage-map");
+  if (!tooltip || !map) return;
+  document.querySelectorAll(".lineage-map .lnode, .lineage-map .route-target").forEach((node) => {
+    const explain = () => {
+      const label = node.querySelector("b")?.textContent.trim() || node.textContent.trim();
+      const detail = lineageInspectorText(node);
+      if (tooltip && map) {
+        tooltip.replaceChildren(el("strong", { text: label }), el("p", { text: detail }));
+        tooltip.setAttribute("aria-hidden", "false");
+        tooltip.classList.add("visible");
+        const nodeRect = node.getBoundingClientRect();
+        const mapRect = map.getBoundingClientRect();
+        const width = 250;
+        let left = nodeRect.right - mapRect.left + 10;
+        if (left + width > mapRect.width) left = Math.max(8, nodeRect.left - mapRect.left - width - 10);
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${Math.max(8, nodeRect.top - mapRect.top)}px`;
+      }
+    };
+    const hide = () => {
+      if (tooltip && document.activeElement !== node) {
+        tooltip.classList.remove("visible");
+        tooltip.setAttribute("aria-hidden", "true");
+      }
+    };
+    node.addEventListener("mouseenter", explain);
+    node.addEventListener("focus", explain);
+    node.addEventListener("click", explain);
+    node.addEventListener("mouseleave", hide);
+    node.addEventListener("blur", hide);
+  });
+}
+
 function renderPipeline(tracker) {
+  const map = document.querySelector(".lineage-map");
+  map?.classList.toggle("trace-active", Boolean(tracker && (tracker.replica.state === "wait" || tracker.flink.state === "wait")));
+  map?.classList.toggle("trace-complete", Boolean(tracker && tracker.replica.state === "ok" && tracker.flink.state === "ok"));
   if (!tracker) {
     NODE_IDS.forEach((n) => setNode(n, "idle", "Idle"));
     PIPE_IDS.forEach((p) => setPipe(p, "idle"));
@@ -721,6 +794,8 @@ function startTracker({ label, product, productId, storeId, version, sourceQuant
   tracker.promise = new Promise((resolve) => { tracker.finished = resolve; });
   state.trackers.unshift(tracker);
   state.touched.add(productId);
+  const architecture = document.getElementById("details");
+  if (architecture) architecture.open = true;
   renderPipeline(tracker);
   renderTimeline();
   schedule(0);
@@ -868,20 +943,18 @@ async function runGuided() {
   if (state.busy || state.guided) return;
   if (isDc()) { showMessage("The guided demo sells and returns, which a distribution center does not do. Pick a store.", "err"); return; }
   const candidate = state.comparison?.rows.find((r) => r.source.quantity >= 3);
-  if (!candidate) { showMessage("No product with at least 3 units in this store. Restock one first.", "err"); return; }
+  if (!candidate) { showMessage("No product with at least 3 units in this store. Ship a transfer from the distribution center first.", "err"); return; }
   state.guided = true;
   $("btn-guided").disabled = true;
   updateHints();
   location.hash = "#operate";
   try {
-    showMessage(`Guided demo on ${candidate.sku}: sell 1, return 1, restock 5.`);
+    showMessage(`Guided demo on ${candidate.sku}: sell 1, then return 1.`);
     const sold = await perform("sell", [candidate.product_id, 1]);
     await sold.tracker.promise;
     const order = state.orders[0];
     const returned = await perform("return", [order.order_id, order.items[0], 1]);
     await returned.tracker.promise;
-    const restocked = await perform("restock", [candidate.product_id, 5]);
-    await restocked.tracker.promise;
     showMessage("Guided demo finished. Compare the three columns for this product below.");
   } catch (error) {
     showMessage(`Guided demo stopped: ${error.message}`, "err");
@@ -1189,6 +1262,7 @@ async function changeStore(storeId) {
 }
 
 function bindEvents() {
+  bindLineageInspector();
   document.querySelectorAll("[data-admin-tab]").forEach((tab) => tab.addEventListener("click", () => setAdminPage(tab.dataset.adminTab)));
   document.querySelector('a[href="#details"]')?.addEventListener("click", () => {
     $("details").open = true;

@@ -45,7 +45,7 @@ Copy-Item infrastructure/.env.example infrastructure/.env
 
 On Python 3.11 you may instead run `pip install -r backend/requirements.txt` (exact pins).
 
-Gate: `.\.venv\Scripts\python.exe -m pytest tests -q` passes (about 88 passed, 14 skipped).
+Gate: `.\.venv\Scripts\python.exe -m pytest tests -q` passes (about 126 passed, 21 skipped).
 
 ## 4. Phase 1 - Neon projects
 
@@ -147,6 +147,23 @@ Do not create the three output topics by hand (SPEC-004 section 3.1.1). If table
 
 Gate: `status` shows the 3 statements RUNNING (not FAILED) two minutes later. Output topics
 `inventory.availability`, `inventory.low_stock_alerts`, `replenishment.requests` exist.
+
+### 8.1 Low-Stock Alert Key Migration (`store:product:version` -> `store:product`)
+
+When migrating from legacy alert schemas where `alert_id` contained the version:
+
+1. **Pause Sinks:** Pause or delete `retailsync-serving-sink-low-stock-alerts`.
+2. **Purge Stale Target Rows:** Execute `TRUNCATE TABLE low_stock_alerts;` on the target database.
+3. **Recreate Upsert Topic:** Run `python confluent/scripts/deploy_flink_cloud.py deploy --only 02_low_stock_alerts.sql --recreate-tables`.
+4. **Resume Sink:** Deploy/resume `retailsync-serving-sink-low-stock-alerts` with `pk.mode=record_key` and `insert.mode=upsert`.
+5. **Verify Retraction:** Verify that when a store is restocked above threshold, Flink emits a tombstone and the target row is deleted.
+
+### 8.2 `--recreate-tables` Impact & Rollback Procedure
+
+Running `deploy_flink_cloud.py deploy --recreate-tables` is potentially destructive:
+- It issues `DROP TABLE IF EXISTS` on Confluent Cloud Flink, which drops the associated Kafka topics and Schema subjects for `inventory.availability`, `inventory.low_stock_alerts`, and `replenishment.requests`.
+- **Pre-execution Backup:** Pause sink connectors and note consumer offsets.
+- **Rollback:** If DDL fails, execute `python confluent/scripts/register_schemas.py register`, recreate topics, and deploy without `--recreate-tables`.
 
 ## 9. Phase 6 - Sinks
 

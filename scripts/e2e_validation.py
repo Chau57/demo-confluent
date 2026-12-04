@@ -60,6 +60,11 @@ def elapsed_ms(start: float | None, end: float | None) -> float | str:
     return round((end - start) * 1000, 1)
 
 
+def avro_availability_match(sid: str, pid: str, ver: int) -> Callable[[bytes, bytes], bool]:
+    """Matcher for decoded ``inventory.availability`` records: ids in the key, version in the value."""
+    return lambda k, v: json_has(k, store_id=sid, product_id=pid) and json_has(v, source_version=ver)
+
+
 def json_has(raw: bytes | None, **expected: Any) -> bool:
     try:
         doc = json.loads(raw or b"")
@@ -76,6 +81,47 @@ def summarize(values: list[Any]) -> dict[str, Any]:
         "samples": len(numbers), "min": min(numbers),
         "median": round(statistics.median(numbers), 1), "max": max(numbers),
     }
+
+
+def _label_value(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def pushgateway_payload(report: dict[str, Any]) -> str:
+    """Prometheus text exposition of the measured latencies in ``report``.
+
+    Only numeric samples are exported; ``not measured`` values are skipped, never estimated.
+    """
+    lines = [
+        "# HELP retailsync_e2e_latency_seconds Measured pipeline latency from the last e2e_validation run",
+        "# TYPE retailsync_e2e_latency_seconds gauge",
+    ]
+    for scn in report["scenarios"]:
+        for step, group in scn["metrics"].items():
+            for stage, value in sorted(group.items()):
+                if isinstance(value, (int, float)):
+                    stage_label = stage.removesuffix("_ms")  # the metric is exported in seconds
+                    lines.append(
+                        f'retailsync_e2e_latency_seconds{{scenario="{_label_value(scn["name"])}",'
+                        f'step="{_label_value(step)}",stage="{_label_value(stage_label)}"}} {value / 1000:.6f}')
+    lines += [
+        "# HELP retailsync_e2e_last_run_timestamp_seconds Start time of the last e2e_validation run",
+        "# TYPE retailsync_e2e_last_run_timestamp_seconds gauge",
+        f"retailsync_e2e_last_run_timestamp_seconds {parse_ts(report['started_at']):.3f}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def push_to_gateway(url: str, report: dict[str, Any], timeout: float = 10) -> None:
+    """Replace the ``retailsync_e2e`` group on a Prometheus Pushgateway with this run's metrics."""
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("pushgateway URL must be http(s)")
+    request = urllib.request.Request(
+        f"{url.rstrip('/')}/metrics/job/retailsync_e2e", data=pushgateway_payload(report).encode(),
+        method="PUT", headers={"Content-Type": "text/plain; version=0.0.4"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - scheme checked above
+        if response.status not in (200, 202):
+            raise RuntimeError(f"pushgateway returned {response.status}")
 
 
 def wait_for(
@@ -161,7 +207,8 @@ def http(method: str, url: str, body: Any = None, headers: dict[str, str] | None
 
 def query(url: str, sql: str, params: tuple = ()) -> list[tuple]:
     import psycopg2
-    conn = psycopg2.connect(url.replace("postgresql+asyncpg://", "postgresql://"), connect_timeout=5)
+    # Neon computes scale to zero; the first connection after idle can take several seconds.
+    conn = psycopg2.connect(url.replace("postgresql+asyncpg://", "postgresql://"), connect_timeout=20)
     try:
         conn.autocommit = True
         with conn.cursor() as cur:
@@ -171,16 +218,61 @@ def query(url: str, sql: str, params: tuple = ()) -> list[tuple]:
         conn.close()
 
 
+_AVRO_DESERIALIZERS: dict[str, Any] = {}
+
+
+def avro_decode(raw: bytes | None, topic: str, field: str) -> bytes:
+    """JSON bytes for a Confluent-Avro record (magic byte 0x00 + schema id), via Schema Registry.
+
+    Flink writes ``inventory.availability`` and ``inventory.low_stock_alerts`` as Avro with the
+    store/product ids in the *key*. Anything that is not Avro, or cannot be decoded (missing
+    ``authlib``/``fastavro``, registry unreachable), is returned unchanged so callers fall back to
+    "not measured" instead of guessing."""
+    if not raw or raw[:1] != b"\x00":
+        return raw or b""
+    try:
+        from confluent_kafka.schema_registry import SchemaRegistryClient
+        from confluent_kafka.schema_registry.avro import AvroDeserializer
+        from confluent_kafka.serialization import MessageField, SerializationContext
+        if "client" not in _AVRO_DESERIALIZERS:
+            conf = {"url": os.getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081")}
+            if os.getenv("SCHEMA_REGISTRY_API_KEY"):
+                conf["basic.auth.user.info"] = (
+                    f"{os.environ['SCHEMA_REGISTRY_API_KEY']}:{os.getenv('SCHEMA_REGISTRY_API_SECRET', '')}")
+            _AVRO_DESERIALIZERS["client"] = AvroDeserializer(SchemaRegistryClient(conf))
+        context = SerializationContext(topic, MessageField.KEY if field == "key" else MessageField.VALUE)
+        return json.dumps(_AVRO_DESERIALIZERS["client"](raw, context), default=str).encode()
+    except Exception:  # noqa: BLE001 - any decode problem means "cannot match", never a crash
+        return raw
+
+
+def kafka_auth() -> dict[str, str]:
+    """SASL settings for Confluent Cloud, taken from the same env vars as the backend/.env.
+    Empty (plaintext) when KAFKA_SECURITY_PROTOCOL is unset, which keeps the local profile working."""
+    protocol = os.getenv("KAFKA_SECURITY_PROTOCOL", "")
+    if not protocol:
+        return {}
+    return {
+        "security.protocol": protocol,
+        "sasl.mechanism": os.getenv("KAFKA_SASL_MECHANISM", "PLAIN"),
+        "sasl.username": os.getenv("KAFKA_SASL_USERNAME", ""),
+        "sasl.password": os.getenv("KAFKA_SASL_PASSWORD", ""),
+    }
+
+
 def kafka_find(bootstrap: str, topic: str, match: Callable[[bytes, bytes], bool],
-               after_s: float = 0.0, wait: float = 15.0) -> tuple[bytes, bytes, float] | None:
-    """First record on ``topic`` with timestamp >= after_s whose (key, value) matches."""
+               after_s: float = 0.0, wait: float = 15.0,
+               avro: bool = False) -> tuple[bytes, bytes, float] | None:
+    """First record on ``topic`` with timestamp >= after_s whose (key, value) matches.
+
+    With ``avro=True`` the matcher receives JSON-decoded key/value; the raw bytes are returned."""
     try:
         from confluent_kafka import OFFSET_END, Consumer, TopicPartition
     except ImportError:
         return None
     consumer = Consumer({
         "bootstrap.servers": bootstrap, "group.id": f"retailsync-e2e-{uuid.uuid4()}",
-        "enable.auto.commit": False, "auto.offset.reset": "earliest",
+        "enable.auto.commit": False, "auto.offset.reset": "earliest", **kafka_auth(),
     })
     try:
         meta = consumer.list_topics(topic, timeout=10)
@@ -197,7 +289,10 @@ def kafka_find(bootstrap: str, topic: str, match: Callable[[bytes, bytes], bool]
                 continue
             if msg.timestamp()[1] < after_s * 1000:
                 continue
-            if match(msg.key() or b"", msg.value() or b""):
+            key, value = msg.key() or b"", msg.value() or b""
+            seen_key, seen_value = (avro_decode(key, topic, "key"), avro_decode(value, topic, "value")) if avro \
+                else (key, value)
+            if match(seen_key, seen_value):
                 return msg.key(), msg.value(), msg.timestamp()[1] / 1000
         return None
     except Exception:
@@ -208,7 +303,7 @@ def kafka_find(bootstrap: str, topic: str, match: Callable[[bytes, bytes], bool]
 
 def kafka_republish(bootstrap: str, topic: str, key: bytes, value: bytes, copies: int) -> None:
     from confluent_kafka import Producer
-    producer = Producer({"bootstrap.servers": bootstrap})
+    producer = Producer({"bootstrap.servers": bootstrap, **kafka_auth()})
     for _ in range(copies):
         producer.produce(topic, key=key, value=value)
     if producer.flush(15):
@@ -321,7 +416,11 @@ class Ctx:
 
     # business operations
     def sell(self, scn: Scenario, store: dict, product: dict, qty: int,
-             customer: dict | None = None, step: str = "sale") -> tuple[dict, dict, float]:
+             customer: dict | None = None, step: str = "sale",
+             deliver: bool = False) -> tuple[dict, dict, float]:
+        """Create and complete an order. ``complete`` is the stock-changing commit and leaves the
+        order SHIPPING; the commit timestamp is the inventory row's ``updated_at`` written by that
+        transaction. ``deliver=True`` also marks it received, which returns need but stock does not."""
         body: dict[str, Any] = {
             "store_id": store["store_id"],
             "items": [{"product_id": product["product_id"], "quantity": qty}],
@@ -331,21 +430,38 @@ class Ctx:
         status, order = self.post("/orders", body, self.key(scn.name, f"{step}-create"))
         expect(status == 201, f"create order -> {status} {order}")
         status, done = self.post(f"/orders/{order['order_id']}/complete", key=self.key(scn.name, f"{step}-complete"))
-        expect(status == 200 and done["status"] == "COMPLETED", f"complete order -> {status} {done}")
-        return order, done, parse_ts(done["completed_at"])
+        expect(status == 200 and done["status"] == "SHIPPING", f"complete order -> {status} {done}")
+        commit_ts = parse_ts(self.balance(store["store_id"], product["product_id"])["updated_at"])
+        if deliver:
+            status, done = self.post(f"/orders/{order['order_id']}/receive", key=self.key(scn.name, f"{step}-receive"))
+            expect(status == 200 and done["status"] == "DELIVERED", f"receive order -> {status} {done}")
+        return order, done, commit_ts
 
     def restock(self, scn: Scenario, store: dict, product: dict, qty: int, step: str = "restock") -> float:
+        """Add stock to a store the way the business does: supplier -> DC, then DC -> store transfer."""
         started = time.time()
+        status, nodes = self.get("/stores?node_type=DC")
+        expect(status == 200 and nodes, f"no distribution center found ({status})")
+        dc = nodes[0]
         status, body = self.post("/inventory/restocks", {
-            "store_id": store["store_id"], "product_id": product["product_id"], "quantity": qty,
-        }, self.key(scn.name, step))
-        expect(status == 201, f"restock -> {status} {body}")
+            "store_id": dc["store_id"], "product_id": product["product_id"], "quantity": qty,
+        }, self.key(scn.name, f"{step}-dc"))
+        expect(status == 201, f"dc restock -> {status} {body}")
+        status, transfer = self.post("/transfers", {
+            "from_node_id": dc["store_id"], "to_node_id": store["store_id"],
+            "product_id": product["product_id"], "quantity": qty,
+        }, self.key(scn.name, f"{step}-transfer"))
+        expect(status == 201, f"transfer -> {status} {transfer}")
+        for action in ("ship", "receive"):
+            status, body = self.post(f"/transfers/{transfer['transfer_id']}/{action}",
+                                     key=self.key(scn.name, f"{step}-{action}"))
+            expect(status == 200, f"transfer {action} -> {status} {body}")
         return started
 
     # eventual-state evidence
     def kafka_ts(self, scn: Scenario, label: str, topic: str, match: Callable[[bytes, bytes], bool],
-                 after_s: float) -> float | None:
-        found = kafka_find(self.cfg.kafka_bootstrap, topic, match, after_s)
+                 after_s: float, avro: bool = False) -> float | None:
+        found = kafka_find(self.cfg.kafka_bootstrap, topic, match, after_s, avro=avro)
         if found is None:
             note = f"{label}: no matching record observed on {topic} (or confluent-kafka unavailable)"
             if note not in scn.notes:
@@ -365,9 +481,8 @@ class Ctx:
                   {"expected": {"quantity": qty, "source_version": ver, "status": status}})
         cdc_ts = self.kafka_ts(scn, label, CDC_BALANCES_TOPIC,
                                lambda k, v: sid.encode() in k and pid.encode() in k, commit_ts)
-        flink_ts = self.kafka_ts(scn, label, AVAILABILITY_TOPIC,
-                                 lambda k, v: json_has(v, store_id=sid, product_id=pid, source_version=ver),
-                                 commit_ts)
+        flink_ts = self.kafka_ts(scn, label, AVAILABILITY_TOPIC, avro_availability_match(sid, pid, ver),
+                                 commit_ts, avro=True)
         scn.observed[label] = {
             "source_commit": commit_ts, "cdc_record": cdc_ts, "replica_visible": seen["replica"],
             "flink_output": flink_ts, "serving_visible": seen["serving"],
@@ -447,7 +562,7 @@ def scenario_completed_sale(ctx: Ctx, scn: Scenario) -> None:
               and ctx.balance(sid, pid)["quantity"] == qty, {"status": status})
     ctx.await_inventory(scn, "sale", sid, pid, qty, ver, commit_ts, "IN_STOCK")
     replica_order = query(ctx.cfg.target_url, "select status from sales_orders where order_id=%s", (order["order_id"],))
-    scn.check("replica.order_completed", replica_order == [("COMPLETED",)], replica_order)
+    scn.check("replica.order_shipping", replica_order == [("SHIPPING",)], replica_order)
 
 
 def scenario_low_stock_transition(ctx: Ctx, scn: Scenario) -> None:
@@ -465,17 +580,20 @@ def scenario_low_stock_transition(ctx: Ctx, scn: Scenario) -> None:
     ctx.await_inventory(scn, "arrange", sid, pid, arranged["quantity"], arranged["version"],
                         arrange_ts or time.time(), "IN_STOCK")
     qty, ver = threshold, arranged["version"] + 1
+    # The alert is the current low-stock state of the pair, so its id has no version.
     scn.expected = {"source": {"quantity": qty, "version": ver}, "serving_status": "LOW_STOCK",
-                    "alert_id": f"{sid}:{pid}:{ver}"}
+                    "alert_id": f"{sid}:{pid}"}
     _, _, commit_ts = ctx.sell(scn, store, product, 1, step="cross-threshold")
     scn.check("source.db_balance", ctx.source_balance_db(sid, pid) == (qty, ver))
     ctx.await_inventory(scn, "transition", sid, pid, qty, ver, commit_ts, "LOW_STOCK")
-    alert_id = f"{sid}:{pid}:{ver}"
+    alert_id = f"{sid}:{pid}"
     seen = wait_for({"alert": lambda: any(a["alert_id"] == alert_id and a["new_status"] == "LOW_STOCK"
                                           and a["quantity"] == qty for a in ctx.alerts(sid, pid))},
                     scn.timeout_s, ctx.cfg.poll)
     scn.check("serving.alert_visible", seen["alert"] is not None, {"alert_id": alert_id})
-    alert_ts = ctx.kafka_ts(scn, "alert", ALERTS_TOPIC, lambda k, v: json_has(v, alert_id=alert_id), commit_ts)
+    alert_ts = ctx.kafka_ts(scn, "alert", ALERTS_TOPIC,
+                            lambda k, v: json_has(v, store_id=sid, product_id=pid, new_status="LOW_STOCK"),
+                            commit_ts, avro=True)
     scn.observed["alert"] = {"flink_output": alert_ts, "serving_visible": seen["alert"]}
     scn.metrics["alert"] = {"end_to_end_visibility_ms": elapsed_ms(commit_ts, seen["alert"]),
                             "commit_to_flink_output_ms": elapsed_ms(commit_ts, alert_ts)}
@@ -494,13 +612,13 @@ def scenario_partial_return(ctx: Ctx, scn: Scenario) -> None:
     scn.expected = {"after_sale": {"quantity": after_sale[0], "version": after_sale[1]},
                     "after_return": {"quantity": after_return[0], "version": after_return[1]},
                     "over_return": {"status": 422, "code": "RETURN_EXCEEDS_PURCHASED"}}
-    order, done, sale_ts = ctx.sell(scn, store, product, sold, customer)
+    order, done, sale_ts = ctx.sell(scn, store, product, sold, customer, deliver=True)
     scn.inputs["order_id"] = order["order_id"]
     ctx.await_inventory(scn, "sale", sid, pid, *after_sale, sale_ts, "IN_STOCK")
 
     item = done["items"][0]
     status, over = ctx.post(f"/orders/{order['order_id']}/returns", {"items": [{
-        "order_item_id": item["order_item_id"], "quantity": sold, "restockable": True}]},
+        "order_item_id": item["order_item_id"], "quantity": sold + 1, "restockable": True}]},
         ctx.key(scn.name, "return-too-many"))
     scn.check("api.over_return_rejected", status == 422 and over.get("code") == "RETURN_EXCEEDS_PURCHASED", over)
     scn.check("source.over_return_changed_nothing", ctx.source_balance_db(sid, pid) == after_sale)
@@ -516,8 +634,13 @@ def scenario_partial_return(ctx: Ctx, scn: Scenario) -> None:
     status, refreshed = ctx.get(f"/orders/{order['order_id']}")
     scn.check("api.order_shows_return", status == 200 and refreshed["items"][0]["returned_quantity"] == returned)
     ctx.await_inventory(scn, "return", sid, pid, *after_return, return_ts, "IN_STOCK")
-    replica = query(ctx.cfg.target_url, "select count(*) from sales_return_items where return_id=%s", (ret["return_id"],))
-    scn.check("replica.return_items", replica == [(1,)], replica)
+    # sales_return_items has its own topic and sink, so it can land after the inventory row.
+    def return_items_replicated() -> bool:
+        rows = query(ctx.cfg.target_url, "select count(*) from sales_return_items where return_id=%s", (ret["return_id"],))
+        return rows == [(1,)]
+
+    seen = wait_for({"return_items": return_items_replicated}, scn.timeout_s, ctx.cfg.poll)
+    scn.check("replica.return_items", seen["return_items"] is not None, {"return_id": ret["return_id"]})
 
 
 # ── additional resilience scenarios ──────────────────────────────────────────
@@ -546,7 +669,8 @@ def scenario_concurrent_sale(ctx: Ctx, scn: Scenario) -> None:
     final = ctx.source_balance_db(sid, pid)
     scn.check("source.no_oversell", final is not None and final[0] == 0 and final[1] == bal["version"] + 1, final)
     if ok and final:
-        ctx.await_inventory(scn, "concurrent", sid, pid, 0, final[1], parse_ts(ok["completed_at"]), "OUT_OF_STOCK")
+        commit_ts = parse_ts(ctx.balance(sid, pid)["updated_at"])
+        ctx.await_inventory(scn, "concurrent", sid, pid, 0, final[1], commit_ts, "OUT_OF_STOCK")
     ctx.restock(scn, store, product, qty, "restore-stock")
     scn.notes.append("stock restored to its pre-scenario quantity with a restock movement")
 
@@ -558,7 +682,7 @@ def scenario_duplicate_events(ctx: Ctx, scn: Scenario) -> None:
     bal = ctx.balance(sid, pid)
     ctx.await_inventory(scn, "seed", sid, pid, bal["quantity"], bal["version"], ts)
     found = kafka_find(ctx.cfg.kafka_bootstrap, AVAILABILITY_TOPIC,
-                       lambda k, v: json_has(v, store_id=sid, product_id=pid, source_version=bal["version"]))
+                       avro_availability_match(sid, pid, bal["version"]), avro=True)
     if found is None:
         raise SkipScenario("current availability record not readable from Kafka (confluent-kafka missing or topic empty)")
     row_before = ctx.availability(sid)[pid]
@@ -720,6 +844,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-disruptive", action="store_true",
                         help="permit connector_restart / flink_recovery (restarts only RetailSync components)")
     parser.add_argument("--evidence-dir", default=str(ROOT / "evidence"))
+    parser.add_argument("--pushgateway-url", default=os.getenv("RETAILSYNC_PUSHGATEWAY_URL", ""),
+                        help="push measured latencies to this Prometheus Pushgateway (e.g. http://127.0.0.1:9091)")
     parser.add_argument("--preflight-only", action="store_true")
     args = parser.parse_args(argv)
 
@@ -765,6 +891,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {metric:36} samples={stats['samples']} min={stats['min']} median={stats['median']} max={stats['max']}")
     print(f"Correctness: {report['correctness']}")
     print(f"Evidence written to {out_file}")
+    if args.pushgateway_url:
+        try:
+            push_to_gateway(args.pushgateway_url, report)
+            print(f"Latencies pushed to {args.pushgateway_url}")
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"Pushgateway export failed: {type(exc).__name__}", file=sys.stderr)
     return 1 if report["correctness"]["scenarios_failed"] else 0
 
 

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>RetailSync — Báo cáo demo Neon + Confluent Cloud CDC</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", system-ui, sans-serif; font-size: 15px; line-height: 1.6; color: #1f2328; background: #fff; margin: 0; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 24px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 10px; padding-bottom: 6px; border-bottom: 1px solid #e5e7eb; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  .muted { color: #57606a; }
+  .meta { font-size: 13px; color: #57606a; margin-bottom: 20px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f7f8fa; }
+  code { background: #f7f8fa; border: 1px solid #e5e7eb; border-radius: 3px; padding: 0 4px; font-size: 13px; font-family: Consolas, "Courier New", monospace; }
+  .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+  .kpi { flex: 1 1 180px; background: #f7f8fa; border: 1px solid #e5e7eb; border-radius: 4px; padding: 10px 12px; }
+  .kpi b { display: block; font-size: 22px; color: #3b82d4; }
+  .kpi span { font-size: 13px; color: #57606a; }
+  .note { background: #f7f8fa; border-left: 3px solid #3b82d4; padding: 8px 12px; margin: 12px 0; font-size: 14px; }
+  .warn { border-left-color: #7c5cd8; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0; font-size: 13px; }
+  .box { border: 1px solid #e5e7eb; background: #f7f8fa; border-radius: 4px; padding: 5px 9px; }
+  .arrow { color: #57606a; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  footer { max-width: 860px; margin: 0 auto; padding: 14px 20px 28px; text-align: center; font-size: 12px; color: #57606a; border-top: 1px solid #e5e7eb; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>RetailSync — Báo cáo demo</h1>
+<div class="muted">Neon Postgres + Confluent Cloud: Debezium CDC → Kafka → JDBC sink &amp; Flink SQL</div>
+<div class="meta">Nguồn: README, <code>docs/architecture.md</code>, <code>specs/005-integration-validation.md</code>, <code>docs/presentation-script.md</code>, <code>benchmark_results/</code> và lần chạy <code>pytest</code> ngày 02/12/2026.</div>
+
+<h2>1. Tóm tắt</h2>
+<p>RetailSync là ứng dụng bán lẻ (FastAPI + trang HTML tĩnh) dùng để minh hoạ một ý tưởng chính:
+<b>API chỉ ghi vào một database nguồn, mọi thứ còn lại (bản sao, phân tích thời gian thực, cảnh báo, bổ sung hàng) đều được suy ra từ change log (CDC)</b>.
+Phản hồi HTTP chỉ phụ thuộc giao dịch trên database nguồn, nên Kafka, connector, Flink hay database đích gặp sự cố cũng không chặn việc ghi.</p>
+
+<div class="kpis">
+  <div class="kpi"><b>126 / 21</b><span>pytest: passed / skipped (chạy ngày 03/12/2026, 22 giây)</span></div>
+  <div class="kpi"><b>4 / 4</b><span>lần <code>pipeline_demo_run.py</code> PASS trên Neon + Cloud (25/11/2026)</span></div>
+  <div class="kpi"><b>15</b><span>managed connector: 2 Debezium + 11 JDBC sink + 2 serving sink</span></div>
+  <div class="kpi"><b>3</b><span>câu lệnh Flink SQL Cloud: availability, low-stock alerts, replenishment</span></div>
+</div>
+
+<h2>2. Kiến trúc</h2>
+<div class="flow">
+  <span class="box">UI khách / admin</span><span class="arrow">→</span>
+  <span class="box">FastAPI</span><span class="arrow">→</span>
+  <span class="box">Neon nguồn</span><span class="arrow">→ WAL →</span>
+  <span class="box">Debezium</span><span class="arrow">→</span>
+  <span class="box">Kafka <code>retailsync.cdc.*</code></span>
+</div>
+<div class="flow">
+  <span class="box">Kafka CDC</span><span class="arrow">→</span>
+  <span class="box">JDBC sink</span><span class="arrow">→</span>
+  <span class="box">Neon đích (replica)</span>
+</div>
+<div class="flow">
+  <span class="box">Kafka CDC</span><span class="arrow">→</span>
+  <span class="box">Flink SQL</span><span class="arrow">→</span>
+  <span class="box">Topic dẫn xuất</span><span class="arrow">→</span>
+  <span class="box">Serving sink</span><span class="arrow">→</span>
+  <span class="box">Neon đích (serving)</span><span class="arrow">→ đọc eventual →</span>
+  <span class="box">API</span>
+</div>
+
+<table>
+  <tr><th>Trách nhiệm</th><th>Thành phần</th><th>Chi tiết</th></tr>
+  <tr><td>Chủ giao dịch</td><td>FastAPI + Postgres nguồn</td><td>ACID, khoá dòng, cập nhật tồn kho nguyên tử</td></tr>
+  <tr><td>Capture</td><td>Debezium (2 connector)</td><td><code>retailsync-debezium-reference</code> (danh mục, sản phẩm, cửa hàng, khách hàng) và <code>retailsync-debezium-transactions</code> (tồn kho, đơn hàng, trả hàng, nhập hàng, chuyển kho); 11 topic <code>retailsync.cdc.&lt;table&gt;</code></td></tr>
+  <tr><td>Replication</td><td>JDBC sink (11)</td><td>Upsert theo khoá Avro vào replica</td></tr>
+  <tr><td>Phân tích thời gian thực</td><td>Flink SQL (3)</td><td><code>inventory.availability</code>, <code>inventory.low_stock_alerts</code>, <code>replenishment.requests</code></td></tr>
+  <tr><td>Serving</td><td>JDBC sink (2)</td><td>Ghi availability và alerts vào DB đích</td></tr>
+</table>
+
+<h3>Mô hình nhất quán</h3>
+<ul>
+  <li>Nguồn: nhất quán mạnh (ACID). Replica, availability, alerts: nhất quán cuối cùng (eventual), API trả thêm thông tin <code>as_of</code>.</li>
+  <li>Giả định giao nhận at-least-once; tính đúng đắn dựa vào khoá chính ổn định, upsert sink và state Flink theo changelog.</li>
+  <li>DB replica/serving không có publication CDC nên không tạo vòng lặp phản hồi.</li>
+</ul>
+
+<h2>3. Kịch bản demo</h2>
+<table>
+  <tr><th>Màn hình</th><th>Nội dung</th><th>Thông điệp</th></tr>
+  <tr><td><code>/admin</code></td><td>Bán / nhập / trả hàng; so sánh Source – Replica – Flink và độ trễ đo từ đồng hồ trình duyệt</td><td>Ghi chỉ chạm DB nguồn; mọi bản khác được suy ra từ change log</td></tr>
+  <tr><td>Declared lineage</td><td><code>docs/data-lineage.md</code>, sinh từ connector config, Flink SQL và router, có kiểm tra bằng pytest</td><td>Cấu hình hệ thống “nên” làm gì</td></tr>
+  <tr><td>Stream Lineage (Confluent)</td><td>Các cạnh chỉ xuất hiện khi có bản ghi chảy qua</td><td>Hệ thống “thực sự” làm gì</td></tr>
+  <tr><td>Grafana</td><td>Consumer lag, trạng thái Flink, trạng thái task connector</td><td>Sức khoẻ vận hành (metrics Cloud có độ trễ vài phút)</td></tr>
+</table>
+
+<h3>Vòng bổ sung hàng khép kín</h3>
+<p>Cửa hàng chạm ngưỡng tồn kho thấp → Flink phát yêu cầu lên <code>replenishment.requests</code> → <code>scripts/replenishment_consumer.py</code> gọi <code>POST /api/replenishment/requests</code>
+→ backend đọc lại tồn kho hiện tại và trả <code>CREATED</code>, <code>EXISTING</code> hoặc <code>NOT_NEEDED</code> → chuyển kho DC→cửa hàng (<code>REQUESTED → SHIPPED → RECEIVED</code>)
+→ số dư tăng, CDC mang về Flink và yêu cầu được rút lại (tombstone).
+Chống trùng bằng ràng buộc DB (<code>uq_open_transfer_per_store_product</code>, mã 409 <code>TRANSFER_ALREADY_OPEN</code>), không phụ thuộc Flink.</p>
+
+<h2>4. Kết quả xác thực</h2>
+<table>
+  <tr><th>Hạng mục</th><th>Kết quả</th><th>Ghi chú</th></tr>
+  <tr><td>Bộ test offline <code>pytest tests</code></td><td><b>126 passed, 21 skipped</b></td><td>Chạy lại ngày 03/12/2026; các test skip cần cờ live (<code>RETAILSYNC_*</code>)</td></tr>
+  <tr><td>Live acceptance Neon + Confluent Cloud</td><td><b>4 lần liên tiếp PASS</b> (25/11/2026)</td><td>Số dòng nguồn = đích ở cả 7 bảng (ví dụ <code>sales_orders</code> 23/23), có dòng low-stock alert; chỉ ở quy mô demo (theo SPEC-005)</td></tr>
+  <tr><td>Điều kiện kiểm của <code>pipeline_demo_run.py</code></td><td>Số dòng 7 bảng, khớp từng dòng <code>inventory_balances</code> theo khoá/số lượng/version, tồn tại alert</td><td>Không chấp nhận chỉ so số dòng; timeout 150 giây</td></tr>
+  <tr><td>Trạng thái control-plane (theo spec)</td><td>15 connector RUNNING, 3 câu lệnh Flink RUNNING</td><td>Số liệu từ spec/kịch bản trình bày, chưa chạy lại trong báo cáo này</td></tr>
+</table>
+
+<h2>5. Benchmark</h2>
+<div class="note warn">
+<b>Chưa có số liệu hiệu năng đo thực tế.</b> Lần chạy duy nhất trong <code>benchmark_results/</code> (<code>bench-20261201-110150-5b3a27</code>, profile <code>local</code>; gồm file <code>.json</code>, <code>_metrics.csv</code>, <code>_summary.md</code>) là lần chạy <b>DRY_RUN</b>: 0 thao tác, 0 ops/s, 0 giây cho cả 10 kịch bản.
+Theo nguyên tắc của dự án, mọi chỉ số chưa đo được báo là “not measured”; báo cáo này không ước lượng độ trễ hay thông lượng.
+</div>
+<p>Các kịch bản đã định nghĩa, chờ chạy thật: <code>baseline</code>, <code>sustained</code>, <code>burst</code>, <code>concurrent_sales</code>, <code>competing_stores_dc</code>, <code>duplicate_recommendation_replay</code>, <code>consumer_restart</code>, <code>connector_recovery</code>, <code>dc_inventory_fanout</code>, <code>reconciliation</code>.</p>
+
+<h2>6. Bề mặt API</h2>
+<table>
+  <tr><th>Nhóm</th><th>Endpoint chính</th></tr>
+  <tr><td>Bán hàng</td><td><code>/api/orders</code> (tạo, complete, receive, returns), <code>/api/inventory/checkout</code></td></tr>
+  <tr><td>Kho &amp; chuyển kho</td><td><code>/api/restocks</code>, <code>/api/transfers</code> (ship, receive, cancel), <code>/api/replenishment/requests</code></td></tr>
+  <tr><td>Dữ liệu dẫn xuất (đọc eventual)</td><td><code>/api/inventory/availability</code>, <code>/api/inventory/alerts</code></td></tr>
+  <tr><td>Danh mục</td><td>products, categories, stores, customers</td></tr>
+  <tr><td>Demo &amp; quan sát</td><td><code>GET /api/demo/comparison</code>, <code>/metrics</code>, <code>/metrics/json</code></td></tr>
+</table>
+
+<h2>7. Quyết định thiết kế đã chấp nhận</h2>
+<ul>
+  <li><code>REQUESTED</code> là nhu cầu, không phải giữ chỗ tồn kho; kho DC chỉ trừ khi chuyển sang <code>SHIPPED</code>.</li>
+  <li>Một DC duy nhất cấp hàng cho nhiều cửa hàng; nhập hàng ngoài chỉ ở DC (<code>RESTOCK_DC_ONLY</code>); không chuyển kho giữa các cửa hàng.</li>
+  <li>Tách 2 connector Debezium (reference / transactions); gộp lại chỉ cân nhắc sau khi có benchmark chi phí/CFU.</li>
+  <li>Ngưỡng tồn kho thấp theo sản phẩm; loyalty ngoài phạm vi xử lý stream.</li>
+  <li>Transfer dở dang khôi phục được từ trạng thái DB, không phụ thuộc sự kiện Flink mới.</li>
+</ul>
+
+<h2>8. Rủi ro và việc cần làm</h2>
+<ul>
+  <li><b>Benchmark chưa chạy thật</b> — cần chạy <code>scripts/benchmark.py</code> không ở chế độ dry-run để có thông lượng và độ trễ đo được trước khi đưa ra con số.</li>
+  <li>Profile local Docker chưa được xác thực lại live; profile tham chiếu là Neon + Confluent Cloud.</li>
+  <li>Chưa đạt mức production: cần quản lý secret, TLS giữa các thành phần, ACL topic, chính sách tương thích Schema Registry, CI/CD cho Flink SQL.</li>
+  <li>Tài nguyên Cloud tính phí khi còn chạy; dọn bằng <code>scripts\teardown_cloud.ps1</code> sau demo. ID connector <code>lcc-*</code> đổi sau mỗi lần tạo lại.</li>
+</ul>
+
+<h2>9. Chạy lại demo</h2>
+<table>
+  <tr><th>Mục đích</th><th>Lệnh</th></tr>
+  <tr><td>Khởi động API</td><td><code>python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000</code></td></tr>
+  <tr><td>Chứng minh toàn pipeline</td><td><code>python scripts\pipeline_demo_run.py</code> (exit 0 chỉ khi PASS)</td></tr>
+  <tr><td>Vòng bổ sung hàng</td><td><code>python scripts\replenishment_consumer.py --auto-advance</code></td></tr>
+  <tr><td>Làm nóng pipeline</td><td><code>.\scripts\demo_warmup.ps1 -Loop -IntervalSeconds 20</code></td></tr>
+  <tr><td>Test offline</td><td><code>python -m pytest tests -q</code></td></tr>
+  <tr><td>Trang demo</td><td><code>/admin</code>, <code>/customer</code>, <code>/docs</code> trên <code>127.0.0.1:8000</code></td></tr>
+</table>
+
+</main>
+<footer>Made with IBM Bob</footer>
+</body>
+</html>

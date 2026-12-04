@@ -39,7 +39,7 @@ Replica tables mirror selected source tables and are written only by the replica
 Serving tables are written only from derived Kafka output:
 
 - `inventory_availability`: key `(store_id, product_id)`, quantity, status, source version, `as_of`.
-- `low_stock_alerts`: deterministic transition ID, old/new status, quantity, event time.
+- `low_stock_alerts`: current state keyed by `store:product`, new status, quantity, event time (`old_status` is NULL).
 
 `replenishment.requests` is a Kafka topic, not a serving table. Its key is
 `(to_store_id, product_id)` and its value holds `source_dc_id`, `store_quantity`,

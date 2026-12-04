@@ -8,9 +8,19 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.encoders import jsonable_encoder
 from fastapi.staticfiles import StaticFiles
 
+import logging
+import time
+import uuid
+
+from app.services.metrics import metrics
 from app.services.retail import RetailError
 from database import dispose_all_engines
-from routers import customers, demo, inventory, orders, products, restocks, serving, stores, transfers
+from routers import (
+    customers, demo, inventory, metrics as metrics_router, orders, products,
+    replenishment, restocks, serving, stores, transfers,
+)
+
+logger = logging.getLogger("retailsync.api")
 
 STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
@@ -24,6 +34,23 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="RetailSync API", version="2.0.0", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+    @app.middleware("http")
+    async def observability_middleware(request: Request, call_next):
+        corr_id = request.headers.get("X-Correlation-ID") or request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request.state.correlation_id = corr_id
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+            duration_ms = (time.perf_counter() - start) * 1000.0
+            metrics.record_http(request.method, request.url.path, response.status_code, duration_ms)
+            response.headers["X-Correlation-ID"] = corr_id
+            return response
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start) * 1000.0
+            metrics.record_http(request.method, request.url.path, 500, duration_ms)
+            logger.error("Unhandled exception for %s %s [corr=%s]: %s", request.method, request.url.path, corr_id, exc, exc_info=True)
+            raise
 
     @app.exception_handler(RetailError)
     async def retail_error(_: Request, exc: RetailError) -> JSONResponse:
@@ -41,9 +68,12 @@ def create_app() -> FastAPI:
 
     for router in (
         products.router, stores.router, customers.router, inventory.router,
-        orders.router, restocks.router, transfers.router, serving.router, demo.router,
+        orders.router, restocks.router, transfers.router, replenishment.router, serving.router, demo.router,
+        metrics_router.router,
     ):
         app.include_router(router, prefix="/api")
+
+    app.include_router(metrics_router.router)
 
     @app.get("/health", tags=["Health"])
     async def health() -> dict[str, str]:

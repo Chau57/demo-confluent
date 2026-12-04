@@ -47,6 +47,34 @@ def test_json_has_matches_exact_fields_only() -> None:
     assert not e2e.json_has(None, a=1)
 
 
+def test_avro_availability_match_reads_ids_from_key_and_version_from_value() -> None:
+    match = e2e.avro_availability_match("s1", "p1", 7)
+    assert match(b'{"store_id": "s1", "product_id": "p1"}', b'{"source_version": 7, "quantity": 3}')
+    assert not match(b'{"store_id": "s1", "product_id": "p1"}', b'{"source_version": 8}')
+    assert not match(b'{"store_id": "s2", "product_id": "p1"}', b'{"source_version": 7}')
+    assert not match(b"\x00\x00\x01\x86\xd8H00", b"\x00\x00\x01\x86\xd9")  # undecoded Avro never matches
+
+
+def test_avro_decode_passes_through_non_avro_and_survives_decode_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert e2e.avro_decode(b'{"a": 1}', "t", "value") == b'{"a": 1}'
+    assert e2e.avro_decode(None, "t", "key") == b""
+    monkeypatch.setenv("SCHEMA_REGISTRY_URL", "http://127.0.0.1:1")  # unreachable registry
+    monkeypatch.setattr(e2e, "_AVRO_DESERIALIZERS", {})
+    raw = b"\x00\x00\x00\x00\x01garbage"
+    assert e2e.avro_decode(raw, "t", "value") == raw
+
+
+def test_kafka_auth_is_empty_for_local_and_sasl_for_cloud(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KAFKA_SECURITY_PROTOCOL", raising=False)
+    assert e2e.kafka_auth() == {}
+    monkeypatch.setenv("KAFKA_SECURITY_PROTOCOL", "SASL_SSL")
+    monkeypatch.setenv("KAFKA_SASL_USERNAME", "u")
+    monkeypatch.setenv("KAFKA_SASL_PASSWORD", "p")
+    auth = e2e.kafka_auth()
+    assert auth["security.protocol"] == "SASL_SSL" and auth["sasl.mechanism"] == "PLAIN"
+    assert auth["sasl.username"] == "u" and auth["sasl.password"] == "p"
+
+
 def test_wait_for_is_bounded_and_records_first_seen() -> None:
     calls = {"n": 0}
 
@@ -87,6 +115,51 @@ def test_report_traces_metrics_to_timestamps_and_counts_correctness() -> None:
     assert "not a performance claim" in report["timeout_note"]
     assert report["scenarios"][0]["observed"]["sale"]["source_commit"] == 1.0
     json.dumps(report)  # evidence must be serialisable
+
+
+def _report_with_metrics() -> dict:
+    scn = e2e.Scenario("completed_sale", "c", 5.0)
+    scn.check("x", True)
+    scn.metrics["sale"] = {
+        "end_to_end_visibility_ms": 1500.0,
+        "cdc_latency_ms": 250.0,
+        "flink_latency_ms": e2e.NOT_MEASURED,
+    }
+    return e2e.build_report("run", e2e.Config(), [scn], 1_700_000_000.0)
+
+
+def test_pushgateway_payload_exports_seconds_and_skips_unmeasured() -> None:
+    payload = e2e.pushgateway_payload(_report_with_metrics())
+    assert ('retailsync_e2e_latency_seconds{scenario="completed_sale",step="sale",'
+            'stage="end_to_end_visibility"} 1.500000') in payload
+    assert 'stage="cdc_latency"} 0.250000' in payload
+    assert "flink_latency" not in payload  # 'not measured' is never exported as a number
+    assert "retailsync_e2e_last_run_timestamp_seconds 1700000000.000" in payload
+
+
+def test_push_to_gateway_puts_to_job_group_and_rejects_non_http_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = {}
+
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout):
+        sent.update(url=request.full_url, method=request.get_method(), body=request.data)
+        return FakeResponse()
+
+    monkeypatch.setattr(e2e.urllib.request, "urlopen", fake_urlopen)
+    e2e.push_to_gateway("http://127.0.0.1:9091/", _report_with_metrics())
+    assert sent["url"] == "http://127.0.0.1:9091/metrics/job/retailsync_e2e"
+    assert sent["method"] == "PUT"
+    assert b"retailsync_e2e_latency_seconds" in sent["body"]
+    with pytest.raises(ValueError):
+        e2e.push_to_gateway("file:///etc/passwd", _report_with_metrics())
 
 
 def test_runner_has_the_four_required_scenarios_and_resilience_cases() -> None:

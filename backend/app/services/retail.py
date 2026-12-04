@@ -18,8 +18,9 @@ from models import (
 )
 from schemas import (
     CompleteOrderResponse, CreateOrderRequest, CreateReturnRequest,
-    CreateTransferRequest, OrderItemResponse, OrderResponse, RestockRequest,
-    RestockResponse, ReturnItemResponse, ReturnResponse, TransferResponse,
+    CreateTransferRequest, OrderItemResponse, OrderResponse, ReplenishmentRequest,
+    ReplenishmentResponse, RestockRequest, RestockResponse, ReturnItemResponse,
+    ReturnResponse, TransferResponse,
 )
 
 
@@ -66,6 +67,11 @@ class TransferAlreadyOpenError(RetailError):
 class InvalidTransferStateError(RetailError):
     code = "TRANSFER_INVALID_STATE"
     status_code = 409
+
+
+class RestockNotAllowedError(RetailError):
+    code = "RESTOCK_DC_ONLY"
+    status_code = 422
 
 
 RETURN_WINDOW_DAYS = 3
@@ -339,6 +345,16 @@ async def restock(
                 product_id=restock_row.product_id, new_quantity=balance.quantity,
                 version=balance.version, replayed=True,
             )
+        # Supplier stock enters the network at the distribution center only. Stores are supplied
+        # by a stock transfer, so the DC balance always reflects what left it.
+        node = await session.get(Store, request.store_id)
+        if not node:
+            raise NotFoundError("Location not found", {"store_id": str(request.store_id)})
+        if node.node_type != "DC":
+            raise RestockNotAllowedError(
+                "Supplier restock is only allowed at a distribution center; supply a store with a stock transfer",
+                {"store_id": str(request.store_id), "node_type": node.node_type},
+            )
         balance = (await session.execute(
             select(InventoryBalance).where(
                 InventoryBalance.store_id == request.store_id,
@@ -549,17 +565,102 @@ async def request_transfer(
             product_id=request.product_id, quantity=request.quantity, status="REQUESTED",
             idempotency_key=key, version=1, requested_at=now, updated_at=now,
         )
-        session.add(transfer)
-        try:
-            await session.flush()
-        except IntegrityError as exc:
-            # Two requests raced past the check above; the partial unique index decides.
-            if "uq_open_transfer_per_store_product" in str(exc.orig):
-                raise TransferAlreadyOpenError("An open transfer already exists for this store and product") from exc
-            raise
+        await _flush_transfer(session, transfer)
         _record_key(session, "create-transfer", key, request_hash, "transfer", transfer.transfer_id)
         response = _transfer_response(transfer)
     return response
+
+
+async def _flush_transfer(session: AsyncSession, transfer: StockTransfer) -> None:
+    session.add(transfer)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        # Two requests raced past the open-transfer check; the partial unique index decides.
+        if "uq_open_transfer_per_store_product" in str(exc.orig):
+            raise TransferAlreadyOpenError("An open transfer already exists for this store and product") from exc
+        raise
+
+
+def replenishment_quantity(threshold: int, current: int, dc_available: int) -> tuple[int, str | None]:
+    """Quantity to move from the DC to a store, and why it is zero when it is.
+
+    Same rule as Flink job 04: refill to twice the threshold, capped by what the DC holds. The
+    caller has already established that no transfer is open for this store and product, so there is
+    no incoming stock to subtract.
+    """
+    if current > threshold:
+        return 0, "STORE_ABOVE_THRESHOLD"
+    needed = 2 * threshold - current
+    if needed <= 0:
+        return 0, "NO_DEMAND"
+    if dc_available <= 0:
+        return 0, "DC_OUT_OF_STOCK"
+    return min(needed, dc_available), None
+
+
+async def request_replenishment(
+    session: AsyncSession, request: ReplenishmentRequest, key: str
+) -> ReplenishmentResponse:
+    """Act on a replenishment signal by deciding from the authoritative state, not from the signal.
+
+    The upstream recommendation only says "look at this store and product". The quantity is computed
+    here from the current store balance, the open transfers and the DC balance, so a stale or
+    replayed recommendation can never create a transfer the store no longer needs.
+
+    * An open transfer is returned as-is (EXISTING) so the caller can resume it.
+    * Nothing to do returns NOT_NEEDED with a reason and records nothing, so the same key is
+      evaluated again against fresh state if the signal is replayed.
+    """
+    request_hash = _hash(request)
+    async with session.begin():
+        previous = await _idempotency(session, "replenish", key, request_hash)
+        if previous:
+            transfer = await session.get(StockTransfer, previous.result_id)
+            return ReplenishmentResponse(outcome="CREATED", transfer=_transfer_response(transfer, True), replayed=True)
+        store = await session.get(Store, request.store_id)
+        if not store or not store.active or store.node_type != "STORE":
+            raise NotFoundError("Active store not found", {"store_id": str(request.store_id)})
+        product = await session.get(Product, request.product_id)
+        if not product or not product.active:
+            raise NotFoundError("Active product not found", {"product_id": str(request.product_id)})
+        # The model supports several DCs, replenishment assumes one (see SPEC-004 section 2.3).
+        dc = (await session.execute(
+            select(Store).where(Store.node_type == "DC", Store.active.is_(True)).order_by(Store.code).limit(1)
+        )).scalar_one_or_none()
+        if not dc:
+            raise NotFoundError("Active distribution center not found")
+        open_transfer = (await session.execute(
+            select(StockTransfer).where(
+                StockTransfer.to_node_id == store.store_id,
+                StockTransfer.product_id == product.product_id,
+                StockTransfer.status.in_(("REQUESTED", "SHIPPED")),
+            )
+        )).scalar_one_or_none()
+        if open_transfer:
+            return ReplenishmentResponse(outcome="EXISTING", transfer=_transfer_response(open_transfer))
+        quantities = {
+            row.store_id: row.quantity for row in (await session.execute(
+                select(InventoryBalance).where(
+                    InventoryBalance.product_id == product.product_id,
+                    InventoryBalance.store_id.in_((store.store_id, dc.store_id)),
+                )
+            )).scalars().all()
+        }
+        quantity, reason = replenishment_quantity(
+            product.low_stock_threshold, quantities.get(store.store_id, 0), quantities.get(dc.store_id, 0),
+        )
+        if quantity <= 0:
+            return ReplenishmentResponse(outcome="NOT_NEEDED", reason=reason)
+        now = datetime.now(timezone.utc)
+        transfer = StockTransfer(
+            transfer_id=uuid.uuid4(), from_node_id=dc.store_id, to_node_id=store.store_id,
+            product_id=product.product_id, quantity=quantity, status="REQUESTED",
+            idempotency_key=key, version=1, requested_at=now, updated_at=now,
+        )
+        await _flush_transfer(session, transfer)
+        _record_key(session, "replenish", key, request_hash, "transfer", transfer.transfer_id)
+        return ReplenishmentResponse(outcome="CREATED", transfer=_transfer_response(transfer))
 
 
 async def ship_transfer(session: AsyncSession, transfer_id: uuid.UUID, key: str) -> TransferResponse:

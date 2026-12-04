@@ -92,8 +92,10 @@ in `backend/static/`, so there is no Node build step.
 The `/admin` page runs a sale, restock or return and shows the same stock change in the
 **source** database, the **replica** (Debezium → Kafka → JDBC sink) and **Flink availability**.
 It polls the read-only `GET /api/demo/comparison` and shows per-copy lag measured from the
-browser clock. It needs `SERVING_DB_URL` pointing at the target database; without it the replica
-and Flink columns are reported as not readable.
+browser clock. Each row reports a status per copy (`SYNCED`, `LAGGING`, `MISMATCH`, `MISSING`,
+`UNAVAILABLE`; see [`docs/api-contracts.md`](docs/api-contracts.md)). It needs `SERVING_DB_URL`
+pointing at the target database; without it the replica and Flink columns are reported as not
+readable.
 
 ## Data lineage
 
@@ -111,9 +113,10 @@ runtime view.
 
 ## Replenishment demo
 
-A store that falls to its low-stock threshold appears on `replenishment.requests`, and the
-consumer turns it into a stock transfer through `POST /api/transfers`. Kafka and Schema Registry
-settings come from the root `.env`.
+A store that falls to its low-stock threshold appears on `replenishment.requests`. The consumer
+treats that row as a signal and sends only the store and product to
+`POST /api/replenishment/requests`; the backend recomputes the quantity from current stock and
+opens the transfer. Kafka and Schema Registry settings come from the root `.env`.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance          # keep running
@@ -123,6 +126,11 @@ settings come from the root `.env`.
 Without `--auto-advance`, transfers stay `REQUESTED`; ship and receive them with
 `POST /api/transfers/{id}/ship` and `/receive`. Once received, the store balance rises, CDC
 carries it to Flink, and the request is withdrawn from the topic.
+
+With `--auto-advance` the consumer also sweeps open `REQUESTED` and `SHIPPED` transfers at start
+and every `--recovery-interval` seconds (default 30, 0 disables the periodic sweep), so a transfer
+left open by a restart or an empty DC is resumed. API failures are retried with exponential
+backoff from `--retry-delay` up to `--max-retry-delay`.
 
 ## Python Kafka smoke test
 
@@ -136,11 +144,24 @@ $env:KAFKA_BOOTSTRAP = "localhost:9092"   # local profile; use the Cloud bootstr
 .\.venv\Scripts\python.exe scripts\kafka_smoke.py
 ```
 
+## Metrics and benchmark
+
+The API serves Prometheus counters at `GET /metrics` (JSON at `/metrics/json`) and returns an
+`X-Correlation-ID` header on every response. `scripts/benchmark.py` runs throughput, latency,
+concurrency and reconciliation scenarios and writes JSON, CSV and Markdown reports to
+`benchmark_results/`. Details: [`docs/observability.md`](docs/observability.md).
+
+```powershell
+.\.venv\Scripts\python.exe scripts\benchmark.py --dry-run
+.\.venv\Scripts\python.exe scripts\benchmark.py --profile local --duration 5
+```
+
 ## Tests
 
 ```bash
 python -m pytest tests                                                          # fast: unit, static, lifecycle safety
 RETAILSYNC_TEST_DB_URL=... python -m pytest tests/test_retail_integration.py    # DB integration
+RETAILSYNC_TEST_DB_URL=... python -m pytest tests/test_transaction_correctness.py  # transactions, concurrency, invariants
 RETAILSYNC_CDC_LIVE=1 python -m pytest tests/test_cdc_replication.py            # CDC (local connector)
 RETAILSYNC_E2E_LIVE=1 python -m pytest tests/test_integration_validation.py     # full local stack
 ```
@@ -173,9 +194,11 @@ backend/            FastAPI app, static pages (/admin, /customer)
 confluent/          connectors/*.json, flink-cloud/*.sql, flink/*.sql, scripts/, schemas/
 db/                 alembic/, migrations/*.sql, seeds/seed.py
 scripts/            setup_neon_db.py, pipeline_demo_run.py, neon_e2e_check.py, e2e_validation.py,
-                    replenishment_consumer.py, generate_lineage.py, teardown_cloud.ps1, demo.sh
+                    replenishment_consumer.py, benchmark.py, generate_lineage.py,
+                    teardown_cloud.ps1, demo.sh
 infrastructure/     local-profile lifecycle scripts and .env.example
 observability/      Prometheus/Grafana for Confluent Cloud metrics
+benchmark_results/  output of scripts/benchmark.py
 docs/               architecture, contracts, setup, runbooks, generated lineage
 specs/              SPEC-001 to SPEC-006
 tests/              pytest suite

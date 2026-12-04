@@ -20,12 +20,22 @@ the loyalty logic duplicated the low-stock pattern without showing anything new 
   `low_stock_threshold`, and `IN_STOCK` when quantity > threshold. Missing threshold defaults to 10.
 
 ### 2.2 Low-stock alerts
-- An alert is emitted on a status transition, not on every low-stock balance update. Repeated
-  low readings for the same balance do not repeat the alert.
+- `inventory.low_stock_alerts` is a current-state table keyed by `(store_id, product_id)`
+  (`alert_id = store:product`, no version). A row exists while the balance is at or below the
+  threshold and is retracted when stock recovers, so repeated low readings update one row
+  instead of creating new alerts. `old_status` is NULL because the job reads a CDC changelog
+  and does not keep the previous status.
+- Status-transition history (for notifications or audit) is out of scope for this job. It needs
+  its own job with explicit previous-state handling and an append-only output.
 
 ### 2.3 Replenishment requests
 - One row per (store, product) where the store is at or below its low-stock threshold and a
-  distribution center (DC) has stock > 0.
+  distribution center (DC) has stock > 0. The product, the store and the DC must all be
+  `active`, matching the backend's `request_transfer` rules.
+- The model assumes a single DC: the output key does not contain the DC id.
+- The row is a signal only. The consumer sends the store and product to
+  `POST /replenishment/requests`, and the backend recomputes the quantity from authoritative
+  stock, so a stale recommendation cannot create an unneeded transfer.
 - `suggested_qty = LEAST(2 * threshold - store_quantity, dc_quantity)`.
 - When the store is restocked above threshold, or the DC runs out, the key is retracted
   (tombstone).
@@ -102,7 +112,7 @@ from `infrastructure/scripts/provision.sh`; connectors from `confluent/scripts/r
 | Topic | Key | Cleanup | Notes |
 |-------|-----|---------|-------|
 | `inventory.availability` | `store_id, product_id` | compact | `source_version`, `as_of` |
-| `inventory.low_stock_alerts` | `alert_id` (`store:product:version`) | delete, 7d | one row per transition |
+| `inventory.low_stock_alerts` | `alert_id` (`store:product`) | delete, 7d | current state, `old_status` NULL |
 | `replenishment.requests` | `to_store_id, product_id` | compact | `suggested_qty`, `source_dc_id`, `source_version`, `as_of` |
 
 ### 4.2 PostgreSQL serving tables

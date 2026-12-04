@@ -96,7 +96,7 @@ flowchart LR
     K --> F[Flink 04_replenishment_requests]
     F -->|upsert by store + product| RQ[replenishment.requests]
     RQ --> CONS[scripts/replenishment_consumer.py]
-    CONS -->|Idempotency-Key replen:store:product:version| API[POST /api/transfers]
+    CONS -->|store + product only| API[POST /api/replenishment/requests]
     API -->|ship / receive change balances| SRC
 ```
 
@@ -110,12 +110,19 @@ flowchart LR
   CDC carries it to Flink, and the request disappears.
 - `scripts/replenishment_consumer.py` is a standalone process, not part of the API, so the API
   stays independent of Kafka. It reads the topic with the Avro deserializer, skips tombstones,
-  and calls `POST /api/transfers` with the key `replen:{store}:{product}:{source_version}`, so
-  a replay returns the original transfer and a new shortage is a new request. It commits the
-  offset only after the call is handled (at-least-once), retries on 5xx or an unreachable API,
-  and treats `TRANSFER_ALREADY_OPEN` as done. With `--auto-advance` it also ships and
-  receives the transfer, which makes the whole loop visible in a demo. Without it, transfers
-  stay `REQUESTED` for a person to ship.
+  and treats each message as a signal: it sends only the store and product to
+  `POST /api/replenishment/requests`. The backend re-reads the store balance, the open
+  transfer and the DC balance, then answers `CREATED`, `EXISTING` (an open transfer to resume)
+  or `NOT_NEEDED` (store above threshold, or DC out of stock). A stale or replayed
+  recommendation therefore cannot create an unneeded transfer, and the quantity is
+  `min(2 * threshold - store_quantity, dc_quantity)` from current stock.
+- The consumer commits the offset only after the call is handled (at-least-once) and retries
+  on 5xx or an unreachable API. With `--auto-advance` it ships and receives the transfer
+  using keys derived from the transfer id (`replen-ship:{id}`, `replen-receive:{id}`). If the
+  DC lacks stock at ship time (`INSUFFICIENT_STOCK`) the transfer stays open and the message
+  is deferred. The next recommendation, for example after the DC is restocked, resumes the
+  same transfer instead of being blocked by it. Without `--auto-advance`, transfers stay
+  `REQUESTED` for a person to ship.
 - On Confluent Cloud, do not pre-create the topic. The catalog would infer an append table
   and the upsert `CREATE TABLE IF NOT EXISTS` would then do nothing.
 
@@ -159,6 +166,25 @@ two existing root Compose files. Lifecycle scripts use only that model:
 
 The scripts never invoke Terraform, Confluent Cloud APIs, or delete resources outside this
 Compose project.
+
+## Accepted Architectural Trade-offs and Invariants
+
+The following architecture and design decisions were deliberately accepted or deferred with demonstrated rationale:
+
+1. **Demand-Only `REQUESTED` Transfers (F04):**
+   A `REQUESTED` stock transfer represents uncommitted replenishment demand, not an inventory reservation. Distribution center stock is decremented atomically upon transitioning to `SHIPPED`. This prevents stale or unfulfilled requests from locking up warehouse stock.
+2. **Single Distribution Center Network:**
+   The network operates under a single active Distribution Center (DC) supplying multiple retail stores. External restocking is permitted strictly at the DC (`RESTOCK_DC_ONLY`). Store-to-store transfers are prohibited.
+3. **Connector Separation (F08):**
+   Debezium capture is partitioned into `retailsync-debezium-reference` (categories, products, stores, customers) and `retailsync-debezium-transactions` (balances, orders, order items, returns, return items, restocks, transfers). Connector consolidation is deferred until cloud cost/CFU benchmarks warrant changes.
+4. **Flink Stream JOIN Design (F09):**
+   Flink joins CDC streams on active status and low-stock thresholds. Optimization of join state fan-out is deferred until live cloud profiling.
+5. **Product-Level Inventory Thresholds:**
+   Low-stock thresholds are defined per product (`Product.low_stock_threshold`) rather than per-store policy, keeping the Flink processing model transparent and performant.
+6. **Customer Loyalty Out-of-Scope:**
+   Customer loyalty tiers and points calculations are excluded from real-time stream processing, while core customer storefront functionality is preserved.
+7. **Database-Backed Replenishment Recovery:**
+   Unfinished transfers (`REQUESTED` / `SHIPPED`) are recoverable directly from authoritative database state independently of new incoming Flink recommendation events.
 
 ## Specs
 

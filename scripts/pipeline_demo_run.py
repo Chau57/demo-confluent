@@ -56,6 +56,27 @@ def step(label: str, status: int, expected: tuple[int, ...] = (200, 201)) -> Non
         raise SystemExit(f"step failed: {label}")
 
 
+def inventory_diff() -> list[str]:
+    """Compare every inventory row by key, quantity and version, not just the row count."""
+    def rows(conn):
+        cur = conn.cursor()
+        cur.execute("select store_id, product_id, quantity, version from inventory_balances")
+        return {(str(r[0]), str(r[1])): (r[2], r[3]) for r in cur.fetchall()}
+
+    source, target = rows(src), rows(tgt)
+    out = [f"MISSING in target {k}" for k in sorted(source.keys() - target.keys())]
+    out += [f"EXTRA in target   {k}" for k in sorted(target.keys() - source.keys())]
+    for k in sorted(source.keys() & target.keys()):
+        (sq, sv), (tq, tv) = source[k], target[k]
+        if tv < sv:
+            out.append(f"LAGGING {k} source v{sv} target v{tv}")
+        elif tv > sv:
+            out.append(f"AHEAD   {k} source v{sv} target v{tv}")
+        elif tq != sq:
+            out.append(f"MISMATCH {k} v{sv} source qty {sq} target qty {tq}")
+    return out
+
+
 TABLES = [
     "sales_orders", "sales_order_items", "sales_returns", "sales_return_items",
     "restocks", "stock_transfers", "inventory_balances",
@@ -96,15 +117,20 @@ s, order2 = call("POST", "/orders", {"store_id": STORE, "customer_id": customer,
 step("create second order", s)
 s, _ = call("POST", f"/orders/{order2['order_id']}/complete")
 step("complete second order", s)
+s, _ = call("POST", f"/orders/{order2['order_id']}/receive")
+step("receive second order (delivered)", s)
 s, _ = call("POST", f"/orders/{order2['order_id']}/returns",
             {"items": [{"order_item_id": order2["items"][0]["order_item_id"], "quantity": 1, "restockable": True}]})
 step("return one item", s)
-s, _ = call("POST", "/inventory/restocks", {"store_id": STORE, "product_id": other, "quantity": 5})
-step("restock", s)
 
 _, nodes = call("GET", "/stores?node_type=DC")
 dc = next((n["store_id"] for n in nodes if n.get("node_type") == "DC"), None)
 if dc:
+    # Supplier stock enters at the DC only; a store is supplied by a transfer.
+    s, _ = call("POST", "/inventory/restocks", {"store_id": dc, "product_id": other, "quantity": 5})
+    step("restock the distribution center", s)
+    s, rejected = call("POST", "/inventory/restocks", {"store_id": STORE, "product_id": other, "quantity": 5})
+    step("direct store restock is rejected", s, expected=(422,))
     s, tr = call("POST", "/transfers", {"from_node_id": dc, "to_node_id": STORE, "product_id": products[2]["product_id"], "quantity": 3})
     step("create stock transfer", s)
     s, _ = call("POST", f"/transfers/{tr['transfer_id']}/ship")
@@ -116,7 +142,7 @@ print(f"== 3. waiting up to {WAIT_SECONDS}s for replication and Flink")
 deadline = time.time() + WAIT_SECONDS
 while True:
     now = {t: (count(src, t), count(tgt, t)) for t in TABLES}
-    replicated = all(a == b for a, b in now.values())
+    replicated = all(a == b for a, b in now.values()) and not inventory_diff()
     cur = tgt.cursor()
     cur.execute("select count(*) from low_stock_alerts where product_id=%s", (low_pid,))
     alert = cur.fetchone()[0] > 0
@@ -126,6 +152,11 @@ while True:
 
 print("== 4. result")
 ok = True
+diff = inventory_diff()
+print(f"  {'OK ' if not diff else 'ERR'} inventory_balances key/quantity/version identical in source and target")
+for line in diff[:10]:
+    print(f"      {line}")
+ok &= not diff
 for t, (a, b) in now.items():
     match = a == b
     ok &= match

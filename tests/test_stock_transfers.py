@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 TEST_DB = os.getenv("RETAILSYNC_TEST_DB_URL")
 # The engine reads SOURCE_DB_URL when the app is first imported, so set it before that.
-os.environ["SOURCE_DB_URL"] = TEST_DB or os.environ.get("SOURCE_DB_URL", "postgresql+asyncpg://u:p@127.0.0.1:1/none")
+if TEST_DB:
+    os.environ["SOURCE_DB_URL"] = TEST_DB
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
@@ -79,6 +80,33 @@ def test_request_rejects_same_source_and_destination() -> None:
         CreateTransferRequest(from_node_id=node, to_node_id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=0)
 
 
+def test_replenishment_route_is_registered() -> None:
+    from app.main import app
+
+    assert "/api/replenishment/requests" in set(app.openapi()["paths"])
+
+
+def test_replenishment_request_carries_no_quantity() -> None:
+    from schemas import ReplenishmentRequest
+
+    assert set(ReplenishmentRequest.model_fields) == {"store_id", "product_id"}
+
+
+@pytest.mark.parametrize("threshold,current,dc,expected", [
+    (10, 3, 100, (17, None)),                       # refill to twice the threshold
+    (10, 3, 10, (10, None)),                        # capped by what the DC holds
+    (10, 0, 100, (20, None)),
+    (10, 20, 100, (0, "STORE_ABOVE_THRESHOLD")),    # stale recommendation: store was restocked
+    (10, 11, 100, (0, "STORE_ABOVE_THRESHOLD")),
+    (10, 3, 0, (0, "DC_OUT_OF_STOCK")),
+    (0, 0, 100, (0, "NO_DEMAND")),
+])
+def test_replenishment_quantity_is_recomputed_from_current_state(threshold, current, dc, expected) -> None:
+    from app.services.retail import replenishment_quantity
+
+    assert replenishment_quantity(threshold, current, dc) == expected
+
+
 def test_store_contract_includes_node_type() -> None:
     sql = source("confluent/schemas/retailsync.cdc.stores-value.avsc")
     assert '"node_type"' in sql
@@ -102,6 +130,13 @@ def _setup(api, product_index: int):
     dc = api.get("/api/stores?node_type=DC").json()[0]
     store = api.get("/api/stores").json()[0]
     product = api.get("/api/products?limit=500").json()[product_index]
+    open_transfers = api.get(f"/api/transfers?to_node_id={store['store_id']}&limit=500").json()
+    for t in open_transfers:
+        if t["product_id"] == product["product_id"] and t["status"] in ("REQUESTED", "SHIPPED"):
+            if t["status"] == "REQUESTED":
+                api.post(f"/api/transfers/{t['transfer_id']}/cancel", headers={"Idempotency-Key": key("cleanup-cancel")})
+            elif t["status"] == "SHIPPED":
+                api.post(f"/api/transfers/{t['transfer_id']}/receive", headers={"Idempotency-Key": key("cleanup-receive")})
     return dc, store, product
 
 
@@ -229,6 +264,83 @@ def test_nodes_must_be_a_distribution_center_and_a_store() -> None:
         order = api.post("/api/orders", headers={"Idempotency-Key": key("dc-order")},
                          json={"store_id": dc["store_id"], "items": [{"product_id": product["product_id"], "quantity": 1}]})
         assert order.status_code == 404
+
+
+@needs_db
+def test_direct_restock_is_only_allowed_at_a_distribution_center() -> None:
+    with client() as api:
+        dc, store, product = _setup(api, 8)
+        body = {"product_id": product["product_id"], "quantity": 4}
+        before_store = _qty(api, store["store_id"], product["product_id"])
+        direct = api.post("/api/inventory/restocks", headers={"Idempotency-Key": key("direct")},
+                          json={**body, "store_id": store["store_id"]})
+        assert direct.status_code == 422 and direct.json()["code"] == "RESTOCK_DC_ONLY"
+        assert _qty(api, store["store_id"], product["product_id"]) == before_store
+
+        before_dc = _qty(api, dc["store_id"], product["product_id"])
+        ok = api.post("/api/inventory/restocks", headers={"Idempotency-Key": key("dc")},
+                      json={**body, "store_id": dc["store_id"]})
+        assert ok.status_code == 201
+        assert _qty(api, dc["store_id"], product["product_id"]) == before_dc + 4
+
+
+def _replenish(api, store, product, idem: str | None = None):
+    return api.post("/api/replenishment/requests", headers={"Idempotency-Key": idem or key("replen")},
+                    json={"store_id": store["store_id"], "product_id": product["product_id"]})
+
+
+@needs_db
+def test_stale_replenishment_signal_creates_nothing_for_a_store_above_threshold() -> None:
+    with client() as api:
+        dc, store, product = _setup(api, 9)
+        qty = _qty(api, store["store_id"], product["product_id"])
+        threshold = api.get("/api/products?limit=500").json()[9]["low_stock_threshold"]
+        if qty <= threshold:
+            pytest.skip("the seeded store is already low on this product")
+        result = _replenish(api, store, product)
+        assert result.status_code == 200
+        assert result.json()["outcome"] == "NOT_NEEDED"
+        assert result.json()["reason"] == "STORE_ABOVE_THRESHOLD"
+        assert api.get(f"/api/transfers?to_node_id={store['store_id']}&status=REQUESTED").json() == [] or all(
+            t["product_id"] != product["product_id"]
+            for t in api.get(f"/api/transfers?to_node_id={store['store_id']}&status=REQUESTED").json())
+
+
+@needs_db
+def test_replenishment_returns_the_open_transfer_so_it_can_be_resumed() -> None:
+    with client() as api:
+        dc, store, product = _setup(api, 10)
+        open_transfer = _open(api, dc, store, product, 3)
+        result = _replenish(api, store, product)
+        assert result.status_code == 200
+        assert result.json()["outcome"] == "EXISTING"
+        assert result.json()["transfer"]["transfer_id"] == open_transfer["transfer_id"]
+        assert _act(api, open_transfer["transfer_id"], "cancel").status_code == 200
+
+
+@needs_db
+def test_concurrent_transfers_for_one_dc_cannot_overdraw_it() -> None:
+    with client() as api:
+        dc, store, product = _setup(api, 11)
+        stores = api.get("/api/stores").json()
+        if len(stores) < 2:
+            pytest.skip("needs two stores")
+        api.post("/api/inventory/restocks", headers={"Idempotency-Key": key("restock-test")},
+                 json={"store_id": dc["store_id"], "product_id": product["product_id"], "quantity": 50})
+        for s in stores[:2]:
+            for t in api.get(f"/api/transfers?to_node_id={s['store_id']}&limit=500").json():
+                if t["product_id"] == product["product_id"] and t["status"] == "REQUESTED":
+                    api.post(f"/api/transfers/{t['transfer_id']}/cancel", headers={"Idempotency-Key": key("c")})
+                elif t["product_id"] == product["product_id"] and t["status"] == "SHIPPED":
+                    api.post(f"/api/transfers/{t['transfer_id']}/receive", headers={"Idempotency-Key": key("r")})
+        dc_qty = _qty(api, dc["store_id"], product["product_id"])
+        first = _open(api, dc, stores[0], product, dc_qty)
+        second = _open(api, dc, stores[1], product, dc_qty)
+        statuses = sorted(_act(api, t["transfer_id"], "ship").status_code for t in (first, second))
+        assert statuses == [200, 422]  # REQUESTED is demand, not a reservation; shipping is the guard
+        assert _qty(api, dc["store_id"], product["product_id"]) == 0
+        for t in (first, second):
+            api.post(f"/api/transfers/{t['transfer_id']}/cancel", headers={"Idempotency-Key": key("c")})
 
 
 @needs_db

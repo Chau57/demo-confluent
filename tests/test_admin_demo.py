@@ -80,7 +80,59 @@ def test_layer_ok_requires_same_version_and_quantity() -> None:
     assert comparison._layer_ok(3, 7, 3, 7)
     assert not comparison._layer_ok(2, 9, 3, 7)      # behind
     assert not comparison._layer_ok(3, 8, 3, 7)      # same version, different quantity
-    assert comparison._layer_ok(4, 1, 3, 7)          # source snapshot older than the copy
+    # A newer downstream version proves nothing about the quantity, so it is not "ok" by itself.
+    assert not comparison._layer_ok(4, 1, 3, 7)
+
+
+def test_layer_status_distinguishes_late_from_wrong() -> None:
+    assert comparison.layer_status(3, 7, 3, 7) == "SYNCED"
+    assert comparison.layer_status(2, 9, 3, 7) == "LAGGING"
+    assert comparison.layer_status(3, 8, 3, 7) == "MISMATCH"
+    assert comparison.layer_status(4, 1, 3, 7) == "AHEAD"
+
+
+def test_same_version_different_quantity_is_a_mismatch_not_a_pass() -> None:
+    result = run(comparison.compare_inventory(
+        FakeSession(source_rows()), FakeSession(replica_rows(p1_qty=9), serving_rows()), STORE))
+    first = result.rows[0]
+    assert first.replica_status == "MISMATCH" and first.replica_ok is False
+    assert result.summary.replica_synced == 1
+
+
+def test_missing_and_lagging_rows_get_their_own_status() -> None:
+    result = run(comparison.compare_inventory(
+        FakeSession(source_rows()),
+        FakeSession(replica_rows(p1_version=2)[:1], serving_rows()[:1]), STORE))
+    assert result.rows[0].replica_status == "LAGGING"
+    assert result.rows[1].replica_status == "MISSING" and result.rows[1].serving_status == "MISSING"
+
+
+def test_a_row_only_in_the_target_is_reported_as_extra() -> None:
+    ghost = uuid.uuid4()
+    replica = replica_rows() + [SimpleNamespace(product_id=ghost, quantity=1, version=1)]
+    result = run(comparison.compare_inventory(
+        FakeSession(source_rows()), FakeSession(replica, serving_rows()), STORE))
+    assert result.summary.replica_extra == [str(ghost)]
+    assert result.summary.serving_extra == []
+    assert result.summary.replica_synced == 2  # the extra row does not hide behind the matching count
+
+
+def test_ahead_rows_are_checked_against_a_fresh_source_read() -> None:
+    # The first source read is stale (v3); by the time the replica was read the source was at v4.
+    fresh = [SimpleNamespace(product_id=P1, sku="A1", name="Alpha", quantity=6, version=4, updated_at=NOW)]
+    replica = [SimpleNamespace(product_id=P1, quantity=6, version=4), SimpleNamespace(product_id=P2, quantity=5, version=1)]
+    result = run(comparison.compare_inventory(
+        FakeSession(source_rows(), fresh), FakeSession(replica, serving_rows(p1_version=4)), STORE))
+    assert result.rows[0].source.version == 4
+    assert result.rows[0].replica_status == "SYNCED"
+
+
+def test_ahead_with_the_wrong_quantity_is_not_accepted() -> None:
+    fresh = [SimpleNamespace(product_id=P1, sku="A1", name="Alpha", quantity=6, version=4, updated_at=NOW)]
+    replica = [SimpleNamespace(product_id=P1, quantity=99, version=4), SimpleNamespace(product_id=P2, quantity=5, version=1)]
+    result = run(comparison.compare_inventory(
+        FakeSession(source_rows(), fresh), FakeSession(replica, serving_rows(p1_version=4)), STORE))
+    assert result.rows[0].replica_status == "MISMATCH"
 
 
 def test_all_layers_in_sync() -> None:
@@ -119,6 +171,7 @@ def test_no_serving_database_reports_layers_unavailable_not_failed() -> None:
     assert result.summary.replica_synced is None
     assert result.summary.fully_synced is None
     assert all(r.replica_ok is None and r.serving_ok is None for r in result.rows)
+    assert all(r.replica_status == "UNAVAILABLE" and r.serving_status == "UNAVAILABLE" for r in result.rows)
 
 
 def test_unreadable_serving_layer_degrades_and_rolls_back() -> None:

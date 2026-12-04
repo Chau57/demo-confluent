@@ -27,13 +27,18 @@ def test_inventory_availability_sql_logic() -> None:
 
 
 def test_low_stock_alerts_sql_logic() -> None:
-    sql = source("confluent/flink/02_low_stock_alerts.sql")
-    assert "inventory.low_stock_alerts" in sql
-    assert "alert_id" in sql
-    assert "CONCAT(b.store_id, ':', b.product_id" in sql
-    assert "WHERE b.quantity <= COALESCE(p.low_stock_threshold, 10)" in sql
-    assert "old_status" in sql
-    assert "new_status" in sql
+    for path in ("confluent/flink/02_low_stock_alerts.sql", "confluent/flink-cloud/02_low_stock_alerts.sql"):
+        sql = source(path)
+        assert "inventory.low_stock_alerts" in sql
+        assert "WHERE b.quantity <= COALESCE(p.low_stock_threshold, 10)" in sql
+        assert "old_status" in sql
+        assert "new_status" in sql
+        # Current state keyed by (store, product): the inventory version must not be part of the key,
+        # otherwise every further sale below the threshold creates a new "alert".
+        assert "CONCAT(b.store_id, ':', b.product_id) AS alert_id" in sql
+        assert "AS STRING)) AS alert_id" not in sql
+        # No fabricated previous status.
+        assert "'IN_STOCK' AS old_status" not in sql
 
 
 def test_replenishment_requests_sql_logic() -> None:
@@ -46,6 +51,9 @@ def test_replenishment_requests_sql_logic() -> None:
         assert "node_type = 'STORE'" in sql and "node_type = 'DC'" in sql
         assert "b.quantity <= p.low_stock_threshold" in sql
         assert "d.quantity > 0" in sql
+        # Same business rules as request_transfer(): all three entities must be active.
+        for rule in ("s.active = TRUE", "dc.active = TRUE", "p.active = TRUE"):
+            assert rule in sql, rule
         assert "LEAST(2 * p.low_stock_threshold - b.quantity, d.quantity)" in sql
         # Keyed by (store, product) so a replenished store's row is retracted, not appended per version.
         assert "PRIMARY KEY (to_store_id, product_id)" in sql

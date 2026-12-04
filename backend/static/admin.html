@@ -6,8 +6,8 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="description" content="RetailSync demo dashboard: follow one inventory change from PostgreSQL through Confluent to Flink.">
   <title>RetailSync — Admin</title>
-  <link rel="stylesheet" href="/admin.css?v=20">
-  <script src="/admin.js?v=13" defer></script>
+  <link rel="stylesheet" href="/admin.css?v=25">
+  <script src="/admin.js?v=19" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -117,7 +117,7 @@
     </nav>
 
     <div class="demo-workspace admin-page" data-admin-page="flow">
-    <details id="details" class="demo-disclosure architecture-disclosure">
+    <details id="details" class="demo-disclosure architecture-disclosure" open>
       <summary><span><b>Architecture</b><small>Connector, topic and Flink lineage</small></span><em>View details</em></summary>
     <section id="pipeline" class="card workspace-section">
       <div class="card-heading">
@@ -136,16 +136,16 @@
 
       <div class="lineage-map" aria-label="RetailSync declared data lineage from left to right">
         <div class="lineage-core-flow">
-          <article class="lnode api-node"><span>Write path</span><b>FastAPI write API</b><small>orders · returns · inventory · transfers</small></article>
+          <article class="lnode api-node" tabindex="0" data-lineage-info="The write API validates the business action and commits it to the source database. It does not wait for Kafka or Flink."><span>Write path</span><b>FastAPI write API</b><small>orders · returns · inventory · transfers</small></article>
           <div class="ledge"><small>atomic txn</small><i></i></div>
           <article class="lnode db-node" id="n-source"><span>Source of truth</span><b>Source PostgreSQL</b><small>11 governed source tables</small><em class="lstatus" id="s-source">Idle</em></article>
           <div class="ledge split-edge" id="a-wal"><small>WAL (pgoutput) ×2</small><i></i></div>
           <div class="connector-pair">
             <article class="lnode connector-node"><span>Reference connector</span><b>retailsync-debezium-reference</b><small>categories · products · stores · customers</small></article>
-            <article class="lnode connector-node" id="n-debezium"><span>Transactions connector</span><b>retailsync-debezium-transactions</b><small>balances · orders · returns · restocks · transfers</small><em class="lstatus" id="s-debezium">Idle</em></article>
+            <article class="lnode connector-node" id="n-debezium" tabindex="0" data-lineage-info="Debezium reads committed PostgreSQL changes from WAL and publishes transaction rows to Kafka topics."><span>Transactions connector</span><b>retailsync-debezium-transactions</b><small>balances · orders · returns · restocks · transfers</small><em class="lstatus" id="s-debezium">Idle</em></article>
           </div>
           <div class="ledge merge-edge" id="a-avro"><small>Avro rows</small><i></i></div>
-          <article class="lnode topic-node cdc-node" id="n-kafka"><span>Kafka changelog</span><b>retailsync.cdc.*</b><small>11 CDC topics</small><em class="lstatus" id="s-kafka">Idle</em></article>
+          <article class="lnode topic-node cdc-node" id="n-kafka" tabindex="0" data-lineage-info="Kafka is the durable CDC buffer. The same change can fan out independently to replication and stream-processing consumers."><span>Kafka changelog</span><b>retailsync.cdc.*</b><small>11 CDC topics</small><em class="lstatus" id="s-kafka">Idle</em></article>
         </div>
 
         <div class="lfan-label"><i></i><span>Independent consumers of the same CDC topics</span><i></i></div>
@@ -155,7 +155,7 @@
             <div class="ledge"><small>upsert</small><i></i></div>
             <article class="lnode connector-node"><b>11 JDBC sinks</b><small>managed sink connectors</small></article>
             <div class="ledge" id="a-sink"><i></i></div>
-            <article class="lnode db-node" id="n-replica"><b>Replica tables</b><small>11 operational copies</small><em class="lstatus" id="s-replica">Idle</em></article>
+            <article class="lnode db-node" id="n-replica" tabindex="0" data-lineage-info="The replica database is the row-for-row read and integration copy populated by JDBC sinks."><b>Replica tables</b><small>11 operational copies</small><em class="lstatus" id="s-replica">Idle</em></article>
             <div class="ledge"><small>read</small><i></i></div>
             <article class="lnode api-node"><b>Derived-read endpoints</b><small>backend/routers/serving.py</small></article>
           </div>
@@ -163,19 +163,19 @@
           <div class="lineage-route flink-route">
             <span class="route-name">Availability</span><span class="route-origin">retailsync.cdc.*</span>
             <div class="ledge" id="a-flink-in"><i></i></div>
-            <article class="lnode job-node" id="n-flink"><b>Flink Cloud<br>retailsync-inventory-availability</b><small>balances + products</small><em class="lstatus" id="s-flink">Idle</em></article>
+            <article class="lnode job-node" id="n-flink" tabindex="0" data-lineage-info="Flink joins inventory balances with product thresholds and computes the current availability view."><b>Flink Cloud<br>retailsync-inventory-availability</b><small>balances + products</small><em class="lstatus" id="s-flink">Idle</em></article>
             <div class="ledge"><i></i></div>
             <article class="lnode topic-node"><b>inventory.availability</b><small>derived topic</small></article>
             <div class="ledge"><small>upsert</small><i></i></div>
             <article class="lnode connector-node"><b>retailsync-serving-sink-<br>inventory-availability</b><small>managed JDBC sink</small></article>
             <div class="ledge" id="a-flink-out"><i></i></div>
-            <span class="route-target" id="n-serving">Serving PostgreSQL<em class="lstatus" id="s-serving">Idle</em></span>
+            <span class="route-target" id="n-serving" tabindex="0" data-lineage-info="The serving database stores Flink's derived availability output for fast reads by the application.">Serving PostgreSQL<em class="lstatus" id="s-serving">Idle</em></span>
           </div>
 
           <div class="lineage-route flink-route">
             <span class="route-name">Low-stock alerts</span><span class="route-origin">retailsync.cdc.*</span>
             <div class="ledge"><i></i></div>
-            <article class="lnode job-node"><b>Flink Cloud<br>retailsync-low-stock-alerts</b><small>balances + products</small></article>
+            <article class="lnode job-node" tabindex="0" data-lineage-info="This Flink job detects stock at or below a product threshold and emits low-stock alert events."><b>Flink Cloud<br>retailsync-low-stock-alerts</b><small>balances + products</small></article>
             <div class="ledge"><i></i></div>
             <article class="lnode topic-node"><b>inventory.low_stock_alerts</b><small>derived topic</small></article>
             <div class="ledge"><small>upsert</small><i></i></div>
@@ -187,12 +187,14 @@
           <div class="lineage-route flink-route replenishment-route">
             <span class="route-name">Replenishment</span><span class="route-origin">retailsync.cdc.*</span>
             <div class="ledge"><i></i></div>
-            <article class="lnode job-node"><b>Flink Cloud<br>retailsync-replenishment-requests</b><small>balances + products + stores</small></article>
+            <article class="lnode job-node" tabindex="0" data-lineage-info="This Flink job combines store demand, thresholds and DC stock to publish replenishment requests."><b>Flink Cloud<br>retailsync-replenishment-requests</b><small>balances + products + stores</small></article>
             <div class="ledge"><i></i></div>
             <article class="lnode topic-node"><b>replenishment.requests</b><small>consumed by demo worker</small></article>
           </div>
         </div>
+        <div id="lineage-tooltip" class="lineage-tooltip" role="status" aria-hidden="true"></div>
       </div>
+      
       <p class="pipeline-note"><strong>Declared versus observed:</strong> this topology describes configured lineage, not proof of flow. The live tracker observes source, replica and serving rows; intermediate connector, Kafka and Flink stages are inferred from downstream version arrival.</p>
     </section>
     </details>
@@ -293,7 +295,7 @@
           <tbody id="replen-body"><tr><td colspan="6" class="empty">No transfers yet.</td></tr></tbody>
         </table>
       </div>
-      <p class="note">The generated lineage stops at <code>replenishment.requests</code>. This demo extends it with <code>scripts/replenishment_consumer.py</code>; run it with <code>--auto-advance</code> to create, ship and receive automatically. Without it, use Request, Ship and Receive here. Steps marked “inferred” are not directly observed by this page.</p>
+      <p class="note">The generated lineage stops at <code>replenishment.requests</code>. This demo extends it with <code>scripts/replenishment_consumer.py</code>; it forwards only the store and product to <code>POST /api/replenishment/requests</code>, where the backend recomputes the quantity from current stock. Run it with <code>--auto-advance</code> to create, ship and receive automatically. Without it, use Request, Ship and Receive here. Steps marked “inferred” are not directly observed by this page.</p>
     </section>
 
 
@@ -302,9 +304,9 @@
         <div class="alert-heading-copy">
           <div class="alert-title-row">
             <span class="alert-heading-icon" aria-hidden="true">↘</span>
-            <div><span class="section-kicker">03 · Automate · Signal</span><h2>Low-stock alerts</h2></div>
+            <div><span class="section-kicker">03 · Automate · Signal</span><h2>Real-Time Low-Stock Alerts</h2></div>
           </div>
-          <p>Flink emits an event whenever inventory crosses a product's low-stock threshold.</p>
+          <p>Flink keeps one current alert per store and product while stock is at or below the threshold, and withdraws it when stock recovers.</p>
         </div>
         <span class="alert-stream-state"><i></i> Flink stream</span>
       </div>
