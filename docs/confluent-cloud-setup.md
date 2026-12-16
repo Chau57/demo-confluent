@@ -1,5 +1,7 @@
 # Confluent Cloud setup
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 Reference description of the Confluent Cloud resources used by RetailSync and how the repository
 uses them. The step-by-step build is [`specs/006-neon-confluent-cloud-runbook.md`](../specs/006-neon-confluent-cloud-runbook.md).
 No secrets are stored here; credentials live in the git-ignored `.env` and `infrastructure/.env`.
@@ -71,7 +73,7 @@ Flink output topics, created by the Cloud tables in `confluent/flink-cloud/`:
 The three statements run in Confluent Cloud for Apache Flink. Cloud links a statement to its
 input and output topics, so Stream Lineage shows one connected graph from the CDC topics through
 the statements to the serving topics. The Cloud SQL lives in
-[`confluent/flink-cloud/`](../confluent/flink-cloud/) and implements the same logic as the local
+`confluent/flink-cloud/` (separate deployment bundle) and implements the same logic as the local
 Apache Flink 1.18 files in `confluent/flink/`; the dialects differ:
 
 | Local Flink 1.18 (`confluent/flink/`) | Confluent Cloud Flink (`confluent/flink-cloud/`) |

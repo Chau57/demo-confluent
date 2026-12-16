@@ -1,5 +1,7 @@
 # RetailSync — Presentation Script
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 > **Total runtime:** ~15 minutes  
 > **Audience:** Technical stakeholders, architects, or engineers  
 > **Purpose:** Demonstrate a hybrid real-time Confluent CDC architecture on a retail use case

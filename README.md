@@ -1,205 +1,122 @@
-# RetailSync — Neon + Confluent Cloud CDC demo
+# RetailSync — Demo đồng bộ dữ liệu bán lẻ
 
-RetailSync is a retail application (FastAPI + static pages) whose committed PostgreSQL changes are
-streamed through Confluent Cloud: Debezium → Kafka → JDBC sink replica, and Flink SQL →
-derived availability, low-stock and replenishment topics.
+RetailSync minh họa luồng giao dịch bán lẻ từ FastAPI và PostgreSQL đến Confluent Cloud. Thay đổi đã commit được Debezium đưa vào Kafka, JDBC sink đồng bộ sang database đích, còn Flink SQL tính tồn kho khả dụng, cảnh báo tồn thấp và yêu cầu bổ sung hàng.
 
-There are two profiles:
+## Phạm vi repository
 
-| Profile | Stack | Spec to follow |
-|---|---|---|
-| **Reference (primary)** | Two Neon Postgres projects, managed Debezium + JDBC sink connectors, Confluent Cloud Flink | [`specs/006-neon-confluent-cloud-runbook.md`](specs/006-neon-confluent-cloud-runbook.md) |
-| Optional local | Docker: Postgres, Kafka, Schema Registry, Connect, Flink (self-managed) | [`confluent/README.md`](confluent/README.md), `infrastructure/scripts/` |
+Repo chứa mã ứng dụng, giao diện, database migrations, script hỗ trợ và tài liệu thiết kế. Thư mục `confluent/` được quản lý riêng, không được Git theo dõi và không nằm trong bản clone từ GitHub. Bộ này bao gồm connector configs, Flink SQL, Avro schemas, script triển khai và cloud snapshots.
 
-The reference profile is verified end to end. The local profile is kept as an offline
-alternative and is not re-validated against every change.
+Để chạy toàn bộ pipeline, cần một môi trường Confluent đã triển khai hoặc bộ cấu hình `confluent/` riêng phù hợp với phiên bản ứng dụng. Các runbook cũ có lệnh trỏ tới thư mục này chỉ áp dụng khi đã có bộ cấu hình đó. Xem [hướng dẫn đọc tài liệu](docs/README.md).
+
+## Kiến trúc
 
 ```mermaid
 flowchart LR
     UI[Customer / Admin UI] --> API[FastAPI]
-    API -->|atomic transaction| SRC[(Neon source)]
-    SRC -->|committed WAL| DBZ[Managed Debezium]
-    DBZ --> K[(Kafka retailsync.cdc.*)]
-    K --> JDBC[Managed JDBC sink]
-    JDBC --> TGT[(Neon target)]
-    K --> FLINK[Cloud Flink SQL]
-    FLINK -->|availability / alerts| K2[(Derived topics)]
-    K2 --> JDBC2[Serving sinks]
-    JDBC2 --> TGT
-    TGT -->|eventual reads| API
+    API -->|Transaction| SRC[(PostgreSQL nguồn)]
+    SRC -->|WAL| DBZ[Debezium]
+    DBZ --> K[Kafka CDC topics]
+    K --> JDBC[JDBC sink]
+    JDBC --> TGT[(PostgreSQL đích)]
+    K --> FLINK[Flink SQL]
+    FLINK --> DERIVED[Availability / Low stock / Replenishment]
+    DERIVED --> SINK[Serving sinks]
+    SINK --> TGT
+    TGT -->|Đọc dữ liệu đồng bộ| API
 ```
 
-The HTTP response depends only on the source transaction. Kafka, connectors, Flink and the
-target database can be unavailable without blocking writes.
+Giao dịch ghi hoàn tất tại database nguồn. Replica và dữ liệu Flink cập nhật bất đồng bộ, vì vậy dashboard có thể hiển thị độ trễ giữa các bản sao.
 
-| Responsibility | Component | Main topics |
-|---|---|---|
-| Transaction owner | FastAPI + source Postgres | Source tables, atomic inventory updates |
-| Capture | Debezium (2 connectors: reference and transactions) | `retailsync.cdc.<table>` (11 topics) |
-| Replication | JDBC sink connectors (11) | Consume the CDC topics |
-| Real-time analytics | Flink SQL (3 statements) | `inventory.availability`, `inventory.low_stock_alerts`, `replenishment.requests` |
-| Serving | JDBC sink connectors (2) | Write availability and alerts to the target |
+## Chức năng chính
 
-## Specs
+- Quản lý sản phẩm, khách hàng, cửa hàng và tồn kho.
+- Tạo và hoàn tất đơn bán hàng, trả hàng, nhập hàng và chuyển kho.
+- So sánh tồn kho nguồn, replica và kết quả Flink trên dashboard.
+- Xử lý yêu cầu bổ sung hàng từ Kafka bằng consumer riêng.
+- Thu thập metrics và chạy benchmark bằng các script trong repo.
 
-Read in order. Each spec states its status, files and acceptance checks. See
-[`specs/README.md`](specs/README.md).
+## Chạy ứng dụng với database đã chuẩn bị
 
-| Spec | Subject |
-|---|---|
-| [001](specs/001-foundation.md) | Foundation: ownership, runtime, configuration, lifecycle |
-| [002](specs/002-retail-core.md) | Retail core: schema, API routes, seed data, static UI |
-| [003](specs/003-cdc-replication.md) | CDC replication: Debezium, JDBC sinks, topics |
-| [004](specs/004-flink-processing.md) | Flink processing: availability, alerts, replenishment |
-| [005](specs/005-integration-validation.md) | Integration validation and measured results |
-| [006](specs/006-neon-confluent-cloud-runbook.md) | Neon + Confluent Cloud runbook (reference profile) |
+Yêu cầu Python 3.11 và PostgreSQL có schema RetailSync. Hướng dẫn chuẩn bị database nằm trong [Neon setup](docs/neon-setup.md); cấu trúc dữ liệu nằm trong [data model](docs/data-model.md).
 
-## Quick start (reference profile)
-
-Full steps, gates and teardown are in SPEC-006. In short:
+Chạy các lệnh sau từ thư mục gốc bằng PowerShell:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt   # Python 3.11; see SPEC-006 for 3.13
-.\.venv\Scripts\python.exe -m pip install -r confluent\scripts\requirements.txt -r scripts\requirements-kafka.txt
-Copy-Item .env.example .env                                              # fill in; never commit .env
-.\.venv\Scripts\python.exe scripts\setup_neon_db.py                      # schemas and roles on both Neon projects
-.\.venv\Scripts\python.exe db\seeds\seed.py                              # deterministic demo data
-.\.venv\Scripts\python.exe confluent\scripts\register_schemas.py register
-.\.venv\Scripts\python.exe confluent\scripts\deploy_managed_connectors.py status
-.\.venv\Scripts\python.exe confluent\scripts\deploy_flink_cloud.py status
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+Copy-Item .env.example .env
 ```
 
-Start the API (loopback only) and run the end-to-end check:
+Điền kết nối vào `.env` trước khi khởi động:
+
+| Biến | Mục đích |
+|---|---|
+| `SOURCE_DB_URL` | Database nguồn; URL dạng `postgresql+asyncpg://...` |
+| `SERVING_DB_URL` | Database đích chứa replica và serving tables |
+| `DATABASE_URL_UNPOOLED` | Nếu được đặt, ứng dụng dùng giá trị này thay cho `SERVING_DB_URL` |
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-.\.venv\Scripts\python.exe scripts\pipeline_demo_run.py      # exits 0 only on PASS
 ```
 
-Cloud resources cost money while they exist. When idle, run `scripts\teardown_cloud.ps1`
-(see SPEC-006 for what it removes).
+| Giao diện | Địa chỉ |
+|---|---|
+| Cửa hàng | http://127.0.0.1:8000/customer |
+| Dashboard pipeline | http://127.0.0.1:8000/admin |
+| API docs | http://127.0.0.1:8000/docs |
 
-## Interfaces
+Giao diện dùng HTML, CSS và JavaScript trong `backend/static/`, không cần build Node. Dashboard cần database đích và pipeline đang chạy để hiển thị đầy đủ ba bản sao. Khởi động API không tự triển khai Kafka, connector hay Flink.
 
-- Customer storefront: `http://127.0.0.1:8000/customer`
-- Pipeline demo dashboard: `http://127.0.0.1:8000/admin` (aliases `/dashboard`, `/transforms`)
-- FastAPI documentation: `http://127.0.0.1:8000/docs`
+## Kiểm tra pipeline đã triển khai
 
-There is a single demo UI, served by FastAPI on port `8000`. It is plain HTML, CSS and JavaScript
-in `backend/static/`, so there is no Node build step.
-
-The `/admin` page runs a sale, restock or return and shows the same stock change in the
-**source** database, the **replica** (Debezium → Kafka → JDBC sink) and **Flink availability**.
-It polls the read-only `GET /api/demo/comparison` and shows per-copy lag measured from the
-browser clock. Each row reports a status per copy (`SYNCED`, `LAGGING`, `MISMATCH`, `MISSING`,
-`UNAVAILABLE`; see [`docs/api-contracts.md`](docs/api-contracts.md)). It needs `SERVING_DB_URL`
-pointing at the target database; without it the replica and Flink columns are reported as not
-readable.
-
-## Data lineage
-
-[`docs/data-lineage.md`](docs/data-lineage.md) shows Postgres → Debezium → `retailsync.cdc.*` →
-JDBC replica and Flink → derived topics → serving tables → API endpoints. It is generated from
-the connector configs, Flink SQL and backend routers, so it cannot drift silently:
-
-```bash
-python scripts/generate_lineage.py          # regenerate the document
-python scripts/generate_lineage.py --check  # exit 1 if it is stale (also enforced by pytest)
-```
-
-This is *declared* lineage, not runtime telemetry. Confluent Cloud's Stream Lineage shows the
-runtime view.
-
-## Replenishment demo
-
-A store that falls to its low-stock threshold appears on `replenishment.requests`. The consumer
-treats that row as a signal and sends only the store and product to
-`POST /api/replenishment/requests`; the backend recomputes the quantity from current stock and
-opens the transfer. Kafka and Schema Registry settings come from the root `.env`.
+Cài thư viện Kafka khi cần chạy consumer hoặc các công cụ Kafka:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance          # keep running
-.\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance --once   # drain, then exit
+.\.venv\Scripts\python.exe -m pip install -r scripts\requirements-kafka.txt
+.\.venv\Scripts\python.exe scripts\pipeline_demo_run.py
 ```
 
-Without `--auto-advance`, transfers stay `REQUESTED`; ship and receive them with
-`POST /api/transfers/{id}/ship` and `/receive`. Once received, the store balance rises, CDC
-carries it to Flink, and the request is withdrawn from the topic.
+Chỉ chạy kiểm tra trên môi trường demo: kịch bản có thể tạo giao dịch để đo hội tụ. Các biến Kafka và Schema Registry được mô tả trong `.env.example` và [Confluent Cloud setup](docs/confluent-cloud-setup.md).
 
-With `--auto-advance` the consumer also sweeps open `REQUESTED` and `SHIPPED` transfers at start
-and every `--recovery-interval` seconds (default 30, 0 disables the periodic sweep), so a transfer
-left open by a restart or an empty DC is resumed. API failures are retried with exponential
-backoff from `--retry-delay` up to `--max-retry-delay`.
-
-## Python Kafka smoke test
-
-`scripts/kafka_smoke.py` creates `retailsync.python-smoke`, produces one keyed JSON event,
-consumes it with a unique group and closes both clients. For Confluent Cloud set
-`KAFKA_SECURITY_PROTOCOL=SASL_SSL`, `KAFKA_SASL_MECHANISM=PLAIN` and the cluster API key/secret
-variables from `.env.example`.
+Để xử lý bổ sung hàng tự động, chạy trong terminal riêng:
 
 ```powershell
-$env:KAFKA_BOOTSTRAP = "localhost:9092"   # local profile; use the Cloud bootstrap otherwise
-.\.venv\Scripts\python.exe scripts\kafka_smoke.py
+.\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance
 ```
 
-## Metrics and benchmark
+Tùy chọn `--auto-advance` tự chuyển yêu cầu qua bước gửi và nhận hàng. Bỏ tùy chọn này nếu muốn thao tác chuyển kho qua API.
 
-The API serves Prometheus counters at `GET /metrics` (JSON at `/metrics/json`) and returns an
-`X-Correlation-ID` header on every response. `scripts/benchmark.py` runs throughput, latency,
-concurrency and reconciliation scenarios and writes JSON, CSV and Markdown reports to
-`benchmark_results/`. Details: [`docs/observability.md`](docs/observability.md).
+## Tài liệu
 
-```powershell
-.\.venv\Scripts\python.exe scripts\benchmark.py --dry-run
-.\.venv\Scripts\python.exe scripts\benchmark.py --profile local --duration 5
-```
+| Nội dung | Tài liệu |
+|---|---|
+| Phạm vi, điều kiện và thứ tự đọc | [docs/README.md](docs/README.md) |
+| Kiến trúc | [Architecture](docs/architecture.md) |
+| Database và API | [Data model](docs/data-model.md), [API contracts](docs/api-contracts.md) |
+| Hợp đồng CDC | [CDC contracts](docs/cdc-contracts.md) |
+| Luồng dữ liệu tham chiếu | [Data lineage](docs/data-lineage.md) |
+| Demo và thuyết trình | [Demo runbook](docs/demo-runbook.md), [Presentation script](docs/presentation-script.md) |
+| Metrics và benchmark | [Observability](docs/observability.md) |
+| Đặc tả và kết quả tham chiếu | [Specs](specs/README.md) |
 
-## Tests
+## Kiểm thử và giới hạn của bản clone
 
-```bash
-python -m pytest tests                                                          # fast: unit, static, lifecycle safety
-RETAILSYNC_TEST_DB_URL=... python -m pytest tests/test_retail_integration.py    # DB integration
-RETAILSYNC_TEST_DB_URL=... python -m pytest tests/test_transaction_correctness.py  # transactions, concurrency, invariants
-RETAILSYNC_CDC_LIVE=1 python -m pytest tests/test_cdc_replication.py            # CDC (local connector)
-RETAILSYNC_E2E_LIVE=1 python -m pytest tests/test_integration_validation.py     # full local stack
-```
+Các test trong `tests/` bao gồm kiểm tra ứng dụng, tích hợp database và pipeline. Test đọc connector configs, Flink SQL hoặc kiểm tra lineage cần bộ `confluent/` riêng; vì vậy bản clone GitHub không đủ để chạy toàn bộ suite. Test live còn cần database và dịch vụ tương ứng đã cấu hình.
 
-Observed results of the reference profile (PASS runs, per-table convergence) are recorded in
-[SPEC-005](specs/005-integration-validation.md). Do not estimate figures; copy them from a run.
+Tương tự, các lệnh trong `infrastructure/scripts/`, Compose cho Confluent và `scripts/generate_lineage.py` có thể phụ thuộc bộ cấu hình riêng. `docs/data-lineage.md` là bản tham chiếu đã sinh trước đó, không phải bằng chứng pipeline hiện đang hoạt động. Kết quả đo đã ghi trong specs thuộc môi trường và thời điểm nêu trong tài liệu.
 
-## Optional local profile
-
-```bash
-./infrastructure/scripts/provision.sh           # starts Compose, downloads and verifies Flink JARs
-./infrastructure/scripts/deploy.sh connectors   # roles + connectors
-./infrastructure/scripts/deploy.sh flink
-./infrastructure/scripts/status.sh
-./infrastructure/scripts/destroy.sh --execute   # dry run without --execute; preserves volumes
-bash scripts/demo.sh run                        # the end-to-end scenarios (scripts/e2e_validation.py)
-```
-
-Compose files: `docker-compose.yml` (databases, backend), `docker-compose.confluent.yml`
-(Kafka, Connect, Schema Registry, Flink), `docker-compose.observability.yml` (Prometheus,
-Grafana; see [`docs/observability.md`](docs/observability.md)). Stop with
-`docker compose -f docker-compose.yml -f docker-compose.confluent.yml down`; volumes are kept
-unless `-v` is added. Local ports: 5432/5434 Postgres, 8000 API, 8081 Schema Registry, 8082
-Flink, 8083 Connect, 9092 Kafka.
-
-## Repository layout
+## Cấu trúc repo
 
 ```text
-backend/            FastAPI app, static pages (/admin, /customer)
-confluent/          connectors/*.json, flink-cloud/*.sql, flink/*.sql, scripts/, schemas/
-db/                 alembic/, migrations/*.sql, seeds/seed.py
-scripts/            setup_neon_db.py, pipeline_demo_run.py, neon_e2e_check.py, e2e_validation.py,
-                    replenishment_consumer.py, benchmark.py, generate_lineage.py,
-                    teardown_cloud.ps1, demo.sh
-infrastructure/     local-profile lifecycle scripts and .env.example
-observability/      Prometheus/Grafana for Confluent Cloud metrics
-benchmark_results/  output of scripts/benchmark.py
-docs/               architecture, contracts, setup, runbooks, generated lineage
-specs/              SPEC-001 to SPEC-006
-tests/              pytest suite
+backend/            FastAPI, nghiệp vụ và giao diện
+db/                Migrations và dữ liệu seed
+scripts/           Công cụ database, demo, consumer, benchmark và lifecycle
+infrastructure/    Script hỗ trợ môi trường local
+observability/     Cấu hình Prometheus và Grafana
+benchmark_results/ Báo cáo benchmark
+docs/              Hướng dẫn và tài liệu thiết kế
+specs/             Đặc tả triển khai và kiểm chứng
+tests/             Kiểm thử
 ```
+
+Không commit `.env`, credentials hay bộ cấu hình triển khai riêng. Việc bỏ `confluent/` khỏi phiên bản hiện tại không xóa các bản của thư mục này trong lịch sử Git.

@@ -1,5 +1,7 @@
 # Demo runbook: showing the whole pipeline
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 Stream Lineage in Confluent Cloud is drawn from **observed** produce and consume activity.
 A topic or connector with no recent traffic shows up thin or not at all. So the demo has two
 parts: warm the pipeline up first, then walk four screens in a fixed order.

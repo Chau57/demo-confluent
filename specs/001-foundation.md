@@ -1,5 +1,7 @@
 # SPEC-001 - Foundation, Profiles & Repository
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](../docs/README.md).
+
 ## 1. Objective & Scope
 
 Define what RetailSync is, which runtime profile is the reference, how configuration is supplied,

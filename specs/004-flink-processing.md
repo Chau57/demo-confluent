@@ -1,5 +1,7 @@
 # SPEC-004 - Flink Stream Processing
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](../docs/README.md).
+
 ## 1. Objective & Scope
 
 Use Apache Flink to derive inventory availability, low-stock transitions, and replenishment

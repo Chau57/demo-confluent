@@ -1,5 +1,7 @@
 # RetailSync architecture
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 The source-of-truth CDC topic and replica contracts are documented in
 [`docs/cdc-contracts.md`](cdc-contracts.md). CDC topics use the
 `retailsync.cdc.<table>` namespace and do not pass through Flink.

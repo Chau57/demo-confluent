@@ -1,5 +1,7 @@
 # RetailSync CDC contracts
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 SPEC-003 replicates source state directly from PostgreSQL to the replica database. Flink,
 raw ingestion tables, idempotency bookkeeping, and serving tables are outside this
 publication.

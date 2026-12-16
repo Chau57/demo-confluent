@@ -1,5 +1,7 @@
 # Neon database setup
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](README.md).
+
 How the two RetailSync databases are provisioned on [Neon](https://neon.tech). This is phases 1-2
 of [`specs/006-neon-confluent-cloud-runbook.md`](../specs/006-neon-confluent-cloud-runbook.md);
 the runbook is authoritative if the two ever differ.

@@ -1,5 +1,7 @@
 # RetailSync specifications
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](../docs/README.md).
+
 These six files are the only primary specifications for RetailSync. Together with the two
 `.env.example` templates they are sufficient to rebuild the reference system.
 

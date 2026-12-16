@@ -1,5 +1,7 @@
 # SPEC-006 - Neon + Confluent Cloud Runbook (reference profile)
 
+> **Repository scope:** The `confluent/` deployment bundle is maintained separately and is not included in a GitHub clone. Commands and file references below that use it require a compatible local copy. Resource IDs and verification results describe the reference deployment. See [documentation scope](../docs/README.md).
+
 ## 1. Objective & Scope
 
 An ordered, copy-paste runbook that takes an empty Neon account and an empty Confluent Cloud
