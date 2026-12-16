@@ -1,45 +1,45 @@
-# RetailSync — Demo đồng bộ dữ liệu bán lẻ
+﻿# RetailSync — Retail data synchronization demo
 
-RetailSync minh họa luồng giao dịch bán lẻ từ FastAPI và PostgreSQL đến Confluent Cloud. Thay đổi đã commit được Debezium đưa vào Kafka, JDBC sink đồng bộ sang database đích, còn Flink SQL tính tồn kho khả dụng, cảnh báo tồn thấp và yêu cầu bổ sung hàng.
+RetailSync demonstrates a retail transaction pipeline built with FastAPI, PostgreSQL, and Confluent Cloud. Debezium captures committed database changes into Kafka, JDBC sinks replicate them to a target database, and Flink SQL computes inventory availability, low-stock alerts, and replenishment requests.
 
-## Phạm vi repository
+## Repository scope
 
-Repo chứa mã ứng dụng, giao diện, database migrations, script hỗ trợ và tài liệu thiết kế. Thư mục `confluent/` được quản lý riêng, không được Git theo dõi và không nằm trong bản clone từ GitHub. Bộ này bao gồm connector configs, Flink SQL, Avro schemas, script triển khai và cloud snapshots.
+This repository contains the application, user interfaces, database migrations, supporting scripts, and design documentation. The `confluent/` directory is maintained separately, ignored by Git, and excluded from GitHub clones. That deployment bundle contains connector configurations, Flink SQL, Avro schemas, deployment scripts, and cloud snapshots.
 
-Để chạy toàn bộ pipeline, cần một môi trường Confluent đã triển khai hoặc bộ cấu hình `confluent/` riêng phù hợp với phiên bản ứng dụng. Các runbook cũ có lệnh trỏ tới thư mục này chỉ áp dụng khi đã có bộ cấu hình đó. Xem [hướng dẫn đọc tài liệu](docs/README.md).
+Running the complete pipeline requires an existing Confluent deployment or a separate `confluent/` bundle compatible with the application version. Runbook commands that reference this directory require that bundle. See the [documentation guide](docs/README.md).
 
-## Kiến trúc
+## Architecture
 
 ```mermaid
 flowchart LR
     UI[Customer / Admin UI] --> API[FastAPI]
-    API -->|Transaction| SRC[(PostgreSQL nguồn)]
+    API -->|Transaction| SRC[(Source PostgreSQL)]
     SRC -->|WAL| DBZ[Debezium]
     DBZ --> K[Kafka CDC topics]
     K --> JDBC[JDBC sink]
-    JDBC --> TGT[(PostgreSQL đích)]
+    JDBC --> TGT[(Target PostgreSQL)]
     K --> FLINK[Flink SQL]
     FLINK --> DERIVED[Availability / Low stock / Replenishment]
     DERIVED --> SINK[Serving sinks]
     SINK --> TGT
-    TGT -->|Đọc dữ liệu đồng bộ| API
+    TGT -->|Replicated data reads| API
 ```
 
-Giao dịch ghi hoàn tất tại database nguồn. Replica và dữ liệu Flink cập nhật bất đồng bộ, vì vậy dashboard có thể hiển thị độ trễ giữa các bản sao.
+Writes commit to the source database. Replication and Flink processing happen asynchronously, so the dashboard can show a delay between copies.
 
-## Chức năng chính
+## Features
 
-- Quản lý sản phẩm, khách hàng, cửa hàng và tồn kho.
-- Tạo và hoàn tất đơn bán hàng, trả hàng, nhập hàng và chuyển kho.
-- So sánh tồn kho nguồn, replica và kết quả Flink trên dashboard.
-- Xử lý yêu cầu bổ sung hàng từ Kafka bằng consumer riêng.
-- Thu thập metrics và chạy benchmark bằng các script trong repo.
+- Manage products, customers, stores, and inventory.
+- Create and complete sales, returns, restocks, and stock transfers.
+- Compare source inventory, replica inventory, and Flink results on the dashboard.
+- Process Kafka replenishment requests with a separate consumer.
+- Collect metrics and run benchmarks using the included scripts.
 
-## Chạy ứng dụng với database đã chuẩn bị
+## Run the application with prepared databases
 
-Yêu cầu Python 3.11 và PostgreSQL có schema RetailSync. Hướng dẫn chuẩn bị database nằm trong [Neon setup](docs/neon-setup.md); cấu trúc dữ liệu nằm trong [data model](docs/data-model.md).
+Use Python 3.11 and PostgreSQL with the RetailSync schema. See [Neon setup](docs/neon-setup.md) for database preparation and the [data model](docs/data-model.md) for schema details.
 
-Chạy các lệnh sau từ thư mục gốc bằng PowerShell:
+Run these commands from the repository root in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -47,76 +47,76 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-Điền kết nối vào `.env` trước khi khởi động:
+Set the database connections in `.env` before starting the application:
 
-| Biến | Mục đích |
+| Variable | Purpose |
 |---|---|
-| `SOURCE_DB_URL` | Database nguồn; URL dạng `postgresql+asyncpg://...` |
-| `SERVING_DB_URL` | Database đích chứa replica và serving tables |
-| `DATABASE_URL_UNPOOLED` | Nếu được đặt, ứng dụng dùng giá trị này thay cho `SERVING_DB_URL` |
+| `SOURCE_DB_URL` | Source database, using a `postgresql+asyncpg://...` URL |
+| `SERVING_DB_URL` | Target database containing replica and serving tables |
+| `DATABASE_URL_UNPOOLED` | When set, overrides `SERVING_DB_URL` in the application |
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-| Giao diện | Địa chỉ |
+| Interface | Address |
 |---|---|
-| Cửa hàng | http://127.0.0.1:8000/customer |
-| Dashboard pipeline | http://127.0.0.1:8000/admin |
-| API docs | http://127.0.0.1:8000/docs |
+| Customer storefront | http://127.0.0.1:8000/customer |
+| Pipeline dashboard | http://127.0.0.1:8000/admin |
+| API documentation | http://127.0.0.1:8000/docs |
 
-Giao diện dùng HTML, CSS và JavaScript trong `backend/static/`, không cần build Node. Dashboard cần database đích và pipeline đang chạy để hiển thị đầy đủ ba bản sao. Khởi động API không tự triển khai Kafka, connector hay Flink.
+The UI uses HTML, CSS, and JavaScript in `backend/static/`; no Node build is required. The dashboard needs the target database and an active pipeline to display all three copies. Starting the API does not provision Kafka, connectors, or Flink.
 
-## Kiểm tra pipeline đã triển khai
+## Check an existing pipeline
 
-Cài thư viện Kafka khi cần chạy consumer hoặc các công cụ Kafka:
+Install the Kafka dependencies before running the consumer or Kafka tools:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r scripts\requirements-kafka.txt
 .\.venv\Scripts\python.exe scripts\pipeline_demo_run.py
 ```
 
-Chỉ chạy kiểm tra trên môi trường demo: kịch bản có thể tạo giao dịch để đo hội tụ. Các biến Kafka và Schema Registry được mô tả trong `.env.example` và [Confluent Cloud setup](docs/confluent-cloud-setup.md).
+Run the check against a demo environment: it may create transactions to measure convergence. Kafka and Schema Registry variables are documented in `.env.example` and [Confluent Cloud setup](docs/confluent-cloud-setup.md).
 
-Để xử lý bổ sung hàng tự động, chạy trong terminal riêng:
+To process replenishment requests automatically, run this command in a separate terminal:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\replenishment_consumer.py --auto-advance
 ```
 
-Tùy chọn `--auto-advance` tự chuyển yêu cầu qua bước gửi và nhận hàng. Bỏ tùy chọn này nếu muốn thao tác chuyển kho qua API.
+The `--auto-advance` option automatically ships and receives transfers. Omit it to manage those steps through the API.
 
-## Tài liệu
+## Documentation
 
-| Nội dung | Tài liệu |
+| Topic | Document |
 |---|---|
-| Phạm vi, điều kiện và thứ tự đọc | [docs/README.md](docs/README.md) |
-| Kiến trúc | [Architecture](docs/architecture.md) |
-| Database và API | [Data model](docs/data-model.md), [API contracts](docs/api-contracts.md) |
-| Hợp đồng CDC | [CDC contracts](docs/cdc-contracts.md) |
-| Luồng dữ liệu tham chiếu | [Data lineage](docs/data-lineage.md) |
-| Demo và thuyết trình | [Demo runbook](docs/demo-runbook.md), [Presentation script](docs/presentation-script.md) |
-| Metrics và benchmark | [Observability](docs/observability.md) |
-| Đặc tả và kết quả tham chiếu | [Specs](specs/README.md) |
+| Scope, prerequisites, and reading order | [Documentation guide](docs/README.md) |
+| System architecture | [Architecture](docs/architecture.md) |
+| Database and API | [Data model](docs/data-model.md), [API contracts](docs/api-contracts.md) |
+| CDC event contracts | [CDC contracts](docs/cdc-contracts.md) |
+| Reference data flow | [Data lineage](docs/data-lineage.md) |
+| Demonstration and presentation | [Demo runbook](docs/demo-runbook.md), [Presentation script](docs/presentation-script.md) |
+| Metrics and benchmarks | [Observability](docs/observability.md) |
+| Specifications and reference results | [Specs](specs/README.md) |
 
-## Kiểm thử và giới hạn của bản clone
+## Tests and clone limitations
 
-Các test trong `tests/` bao gồm kiểm tra ứng dụng, tích hợp database và pipeline. Test đọc connector configs, Flink SQL hoặc kiểm tra lineage cần bộ `confluent/` riêng; vì vậy bản clone GitHub không đủ để chạy toàn bộ suite. Test live còn cần database và dịch vụ tương ứng đã cấu hình.
+The `tests/` directory includes application, database integration, and pipeline checks. Tests that read connector configurations or Flink SQL, or validate lineage, require the separate `confluent/` bundle. A GitHub clone alone is therefore insufficient to run the entire suite. Live tests also require the corresponding databases and services to be configured.
 
-Tương tự, các lệnh trong `infrastructure/scripts/`, Compose cho Confluent và `scripts/generate_lineage.py` có thể phụ thuộc bộ cấu hình riêng. `docs/data-lineage.md` là bản tham chiếu đã sinh trước đó, không phải bằng chứng pipeline hiện đang hoạt động. Kết quả đo đã ghi trong specs thuộc môi trường và thời điểm nêu trong tài liệu.
+Commands in `infrastructure/scripts/`, the Confluent Compose configuration, and `scripts/generate_lineage.py` may also depend on the separate bundle. `docs/data-lineage.md` is a previously generated reference, not evidence that the pipeline is currently running. Measurements recorded in the specs apply to the environment and date stated there.
 
-## Cấu trúc repo
+## Repository layout
 
 ```text
-backend/            FastAPI, nghiệp vụ và giao diện
-db/                Migrations và dữ liệu seed
-scripts/           Công cụ database, demo, consumer, benchmark và lifecycle
-infrastructure/    Script hỗ trợ môi trường local
-observability/     Cấu hình Prometheus và Grafana
-benchmark_results/ Báo cáo benchmark
-docs/              Hướng dẫn và tài liệu thiết kế
-specs/             Đặc tả triển khai và kiểm chứng
-tests/             Kiểm thử
+backend/            FastAPI, business logic, and user interfaces
+db/                 Migrations and seed data
+scripts/            Database, demo, consumer, benchmark, and lifecycle tools
+infrastructure/     Supporting scripts for the local environment
+observability/      Prometheus and Grafana configuration
+benchmark_results/  Benchmark reports
+docs/               Guides and design documentation
+specs/              Deployment and validation specifications
+tests/              Test suite
 ```
 
-Không commit `.env`, credentials hay bộ cấu hình triển khai riêng. Việc bỏ `confluent/` khỏi phiên bản hiện tại không xóa các bản của thư mục này trong lịch sử Git.
+Keep `.env`, credentials, and the separate deployment bundle out of Git. Removing `confluent/` from the current version does not remove earlier copies from Git history.
