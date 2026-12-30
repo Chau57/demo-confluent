@@ -1,0 +1,14 @@
+spec_version: v1
+kind: connection
+app_id: confluent_rtce
+environments:
+  draft:
+    kind: key_value
+    type: team
+    server_url: https://mcp.ap-southeast-1.aws.confluent.cloud/mcp/v1/context-engine/organizations/e1e3cc5f-aebf-4e85-bbb5-655e296d6991/environments/env-5n7pw2/kafka-clusters/lkc-22djm2y
+  live:
+    kind: key_value
+    type: team
+    server_url: https://mcp.ap-southeast-1.aws.confluent.cloud/mcp/v1/context-engine/organizations/e1e3cc5f-aebf-4e85-bbb5-655e296d6991/environments/env-5n7pw2/kafka-clusters/lkc-22djm2y
+# The credential entry (Authorization=Basic <base64 of RTCE_API_KEY:RTCE_API_SECRET>) is set by
+# deploy_rtce_agent.ps1 from the git-ignored .env. It is never stored in this file.
